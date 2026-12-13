@@ -1233,6 +1233,11 @@ export default function App() {
   return (
     <div className="app">
       {!online ? <div className="offline-banner" role="status" aria-live="polite">{t(lang, 'offline.banner')}</div> : null}
+      {app.demo ? (
+        <div className="storage-banner" role="status">
+          <span>{t(lang, 'demo.banner')}</span>
+        </div>
+      ) : null}
       {storageWarning ? (
         <div className="storage-banner" role="alert">
           <span>{t(lang, storageWarning)}</span>

@@ -14,6 +14,7 @@ import { createBackup, unwrapBackup } from '../lib/backup.js';
 import { createLedger } from '../../ledger/api.js';
 import { resolveName, coreName } from '../lib/credit.js';
 import { DEFAULT_CHOTU_ENDPOINT, chotuHealth } from '../lib/chotu.js';
+import { wakePhraseSupported } from '../lib/wake.js';
 
 function download(filename, content, type) {
   const blob = new Blob([content], { type });
@@ -342,6 +343,9 @@ export default function Settings({ lang }) {
               <div className="setting-row__text">
                 <strong>{t(lang, 'settings.chotuWakeMode')}</strong>
                 <span className="small muted">{t(lang, settings.chotuWakeMode === 'local' ? 'settings.chotuWakeModeLocalHint' : 'settings.chotuWakeModeBrowserHint')}</span>
+                {settings.chotuWakeMode !== 'local' && !wakePhraseSupported() ? (
+                  <span className="small muted" role="alert">{t(lang, 'settings.chotuWakeUnsupported')}</span>
+                ) : null}
               </div>
               <button
                 type="button"
