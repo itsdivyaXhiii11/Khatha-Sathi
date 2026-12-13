@@ -67,4 +67,6 @@ in `src/main.jsx` were written for this submission.
 - Real Gnani STT/TTS needs `GNANI_API_KEY` in the relay environment and `VITE_GNANI_RELAY_URL` in the app. Keys are never committed.
 - Noise round 1 audio evidence is pending; the committed baseline is parser-only (see `docs/13-voice-loop.md`).
 - Data lives in the browser (localStorage/IDB); the Phase 13 Python backend in `backend/` is optional and not yet wired for multi-device sync into the PWA.
-- Number words are covered up to lakhs; Kannada number words are not covered (Kannada digits are).
+- Number words are covered up to crores in Hindi/Hinglish, English and Kannada (script + roman, including fused 21-99 compounds and ಅರ್ಧ/ಕಾಲು/ಮುಕ್ಕಾಲು fractions).
+- An LLM draft cross-check is optional: set `LLM_API_KEY`/`LLM_MODEL` on `npm run llm:relay` and enable it in Settings. The deterministic parser always decides the amount.
+- The hash chain is anchored: the last saved head is kept separately (`ks-anchor-v1`), so deleting the tail of the log is detected on load.

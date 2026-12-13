@@ -7,6 +7,8 @@
 // Endpoints:
 //   WS  /stt?language_code=hi-IN&model=prisma-v3.0&keyterms=[...]
 //   POST /tts   { text, language, voice, model, audio_config }
+//   POST /llm/parse { prompt } -> { text }   (OpenAI-compatible chat completions;
+//        LLM_API_KEY + LLM_MODEL + optional LLM_BASE_URL stay server-side)
 //   GET  /health
 //
 // This is intentionally small and auditable. It is not a multi-tenant service: add your own
@@ -17,6 +19,9 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 const PORT = Number(process.env.VOICE_RELAY_PORT || 8787);
 const GNANI_KEY = String(process.env.GNANI_API_KEY || '').trim();
+const LLM_KEY = String(process.env.LLM_API_KEY || '').trim();
+const LLM_BASE_URL = String(process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+const LLM_MODEL = String(process.env.LLM_MODEL || '').trim();
 const STT_URL = 'wss://api.vachana.ai/stt/v3/stream';
 const TTS_URL = 'https://api.vachana.ai/api/v1/tts/inference';
 const LANGUAGES = new Set(['hi-IN', 'kn-IN', 'en-IN', 'indic-auto']);
@@ -60,7 +65,47 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, configured: Boolean(GNANI_KEY) }));
+    res.end(JSON.stringify({
+      ok: true,
+      configured: Boolean(GNANI_KEY),
+      llm: Boolean(LLM_KEY && LLM_MODEL)
+    }));
+    return;
+  }
+
+  if (url.pathname === '/llm/parse' && req.method === 'POST') {
+    if (!LLM_KEY || !LLM_MODEL) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'LLM_API_KEY/LLM_MODEL are not set' }));
+      return;
+    }
+    try {
+      const payload = JSON.parse(await readBody(req, 64_000) || '{}');
+      const prompt = String(payload.prompt || '');
+      if (!prompt) throw new Error('bad prompt');
+      const upstream = await fetch(`${LLM_BASE_URL}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${LLM_KEY}` },
+        body: JSON.stringify({
+          model: LLM_MODEL,
+          temperature: 0,
+          messages: [{ role: 'user', content: prompt }]
+        })
+      });
+      if (!upstream.ok) {
+        const detail = await upstream.text().catch(() => '');
+        res.writeHead(upstream.status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'llm failed', detail: detail.slice(0, 300) }));
+        return;
+      }
+      const data = await upstream.json();
+      const text = data?.choices?.[0]?.message?.content || '';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ text }));
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: String(err?.message || err) }));
+    }
     return;
   }
 
@@ -207,4 +252,5 @@ server.on('upgrade', (req, socket, head) => {
 server.listen(PORT, () => {
   console.log(`Voice relay listening on http://localhost:${PORT}`);
   console.log(GNANI_KEY ? 'Gnani key: loaded (server-side only)' : 'Gnani key: missing — set GNANI_API_KEY');
+  console.log(LLM_KEY && LLM_MODEL ? `LLM: ${LLM_MODEL} via ${LLM_BASE_URL} (server-side only)` : 'LLM: missing — set LLM_API_KEY and LLM_MODEL');
 });

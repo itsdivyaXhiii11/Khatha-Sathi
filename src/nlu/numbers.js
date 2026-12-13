@@ -69,7 +69,7 @@ const ENGLISH_UNITS = {
 // Kannada numerals, romanised and in script. Compound hundreds are single words,
 // which is why 300/400/700 are listed explicitly.
 const KANNADA_NUM = {
-  ondu: 1, eradu: 2, mooru: 3, mūru: 3, nalku: 4, aidu: 5, aaru: 6, aaru_BAD: 6, elu: 7, entu: 8,
+  ondu: 1, eradu: 2, mooru: 3, mūru: 3, nalku: 4, aidu: 5, aaru: 6, elu: 7, entu: 8,
   ombattu: 9, hattu: 10, hannondu: 11, hanneradu: 12, hadimooru: 13, hadinalku: 14, hadinaidu: 15,
   hadanaru: 16, hadinelu: 17, hadinentu: 18, hattombattu: 19, ippattu: 20, muvattu: 30,
   nalavattu: 40, aivattu: 50, aravattu: 60, eppattu: 70, embattu: 80, tombattu: 90,
@@ -92,7 +92,7 @@ const MULTIPLIERS = {
   hazaar: 1000, hazar: 1000, hajar: 1000, thousand: 1000, savira: 1000,
   'हज़ार': 1000, 'हजार': 1000, 'ಸಾವಿರ': 1000, 'ಸಾವಿರದ': 1000,
   lakh: 100000, lac: 100000, laksha: 100000, 'लाख': 100000, 'ಲಕ್ಷ': 100000,
-  crore: 10000000, karod: 10000000, 'करोड़': 10000000
+  crore: 10000000, karod: 10000000, koti: 10000000, 'करोड़': 10000000, 'ಕೋಟಿ': 10000000
 };
 
 // frac = multiply the following chunk (1.5 sau = 150). add/sub adjust it (sadhe = +0.5).
@@ -107,7 +107,11 @@ const FRACTIONS = {
   'डेढ़': { mode: 'mul', value: 1.5 }, 'ढाई': { mode: 'mul', value: 2.5 },
   'आधा': { mode: 'mul', value: 0.5 }, 'सवा': { mode: 'mul', value: 1.25 },
   'पौने': { mode: 'sub', value: 0.25 }, 'साढ़े': { mode: 'add', value: 0.5 },
-  'ಮುಕ್ಕಾಲ್': { mode: 'mul', value: 0.75 }
+  'ಮುಕ್ಕಾಲ್': { mode: 'mul', value: 0.75 },
+  // Kannada fractions: "ardha savira" = 500, "mooru kaalu savira" = 3250.
+  ardha: { mode: 'fracadd', value: 0.5 }, 'ಅರ್ಧ': { mode: 'fracadd', value: 0.5 },
+  kaalu: { mode: 'fracadd', value: 0.25 }, 'ಕಾಲು': { mode: 'fracadd', value: 0.25 },
+  mukkaalu: { mode: 'fracadd', value: 0.75 }, 'ಮುಕ್ಕಾಲು': { mode: 'fracadd', value: 0.75 }
 };
 
 const JOINERS = new Set(['and', 'aur', 'और', 'ಮತ್ತು', 'plus']);
@@ -125,6 +129,29 @@ function buildNumberWords() {
   Object.entries(ENGLISH_TENS).forEach(([w, v]) => put(w, v));
   Object.entries(KANNADA_NUM).forEach(([w, v]) => put(w, v));
   Object.entries(KANNADA_SCRIPT_NUM).forEach(([w, v]) => put(w, v));
+  // Kannada fused compounds 21-99 ("ippattaidu" / "ಇಪ್ಪತ್ತೈದು" = 25): tens stem + unit.
+  // Both the sandhi-joined and the plainly joined spellings map to the same value.
+  const knTens = [
+    [20, 'ippatta', 'ಇಪ್ಪತ್ತ'], [30, 'moovatta', 'ಮೂವತ್ತ'], [40, 'nalavatta', 'ನಲವತ್ತ'],
+    [50, 'aivatta', 'ಐವತ್ತ'], [60, 'aravatta', 'ಅರವತ್ತ'], [70, 'eppatta', 'ಎಪ್ಪತ್ತ'],
+    [80, 'embatta', 'ಎಂಬತ್ತ'], [90, 'tombatta', 'ತೊಂಬತ್ತ']
+  ];
+  const knUnits = [
+    [1, 'ondu', 'ೊಂದು'], [2, 'eradu', 'ೆರಡು'], [3, 'mooru', 'ಮೂರು'], [4, 'naalku', 'ನಾಲ್ಕು'],
+    [5, 'aidu', 'ೈದು'], [6, 'aaru', 'ಾರು'], [7, 'elu', 'ೇಳು'], [8, 'entu', 'ೆಂಟು'], [9, 'ombattu', 'ೊಂಬತ್ತು']
+  ];
+  for (const [tens, stemRoman, stemScript] of knTens) {
+    for (const [unit, roman, scriptSuffix] of knUnits) {
+      put(stemRoman + roman, tens + unit);
+      put(stemRoman.slice(0, -1) + roman, tens + unit); // sandhi spelling ("tombattombattu")
+      put(stemScript + scriptSuffix, tens + unit);
+    }
+  }
+  // Sandhi spellings for the commonest roman forms.
+  for (const [word, value] of Object.entries({
+    ippattondu: 21, ippatteradu: 22, ippattamooru: 23, ippattaidu: 25, ippattaaru: 26,
+    moovattandondu: 31, moovattanderadu: 32, moovattamooru: 33
+  })) put(word, value);
   return map;
 }
 
@@ -165,10 +192,15 @@ function evaluateRun(run) {
       let base = chunk;
       if (frac) {
         // "dedh sau" / "mukkaal sau": the fraction scales the multiplier itself.
-        base = base || 1;
-        base *= frac.mode === 'mul' ? frac.value : 1;
-        if (frac.mode === 'add') base += frac.value;
-        if (frac.mode === 'sub') base -= frac.value;
+        // "mooru kaalu savira": an integer already read adds the fraction (3.25 x 1000).
+        if (frac.mode === 'fracadd') {
+          base = (chunk || 0) + frac.value;
+        } else {
+          base = base || 1;
+          base *= frac.mode === 'mul' ? frac.value : 1;
+          if (frac.mode === 'add') base += frac.value;
+          if (frac.mode === 'sub') base -= frac.value;
+        }
         frac = null;
       }
       if (t.value === 100) {
@@ -179,7 +211,7 @@ function evaluateRun(run) {
       }
     }
   }
-  if (frac) chunk += frac.mode === 'mul' ? frac.value : frac.mode === 'add' ? frac.value : -frac.value;
+  if (frac) chunk += frac.value !== undefined ? (frac.mode === 'sub' ? -frac.value : frac.value) : 0;
   return Math.round(total + chunk);
 }
 

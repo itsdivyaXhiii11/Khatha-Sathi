@@ -15,6 +15,7 @@ import {
   findUndoTarget, findCorrectionTarget, buildCorrectionPatch, liveTargets
 } from './lib/voice/targets.js';
 import { parseEntry } from '../nlu/parse.js';
+import { createRelayLLM } from './lib/llmRelay.js';
 import Onboarding from './screens/Onboarding.jsx';
 import Home from './screens/Home.jsx';
 import Customers from './screens/Customers.jsx';
@@ -768,7 +769,8 @@ export default function App() {
     try {
       const parsed = await parseEntry(value, {
         customers: customers.map((c) => ({ id: c.id, name: c.name, aliases: c.aliases })),
-        now: Date.now()
+        now: Date.now(),
+        llm: createRelayLLM(settings)
       });
       if (session !== sessionRef.current) return;
 

@@ -117,7 +117,8 @@ and an event appended with a stale head. Loading a broken log throws `BAD_CHAIN`
 "repairing" it.
 
 **Limitation, stated honestly:** truncating the *tail* of a log cannot be detected by the
-chain alone — the remaining events are all valid. It is caught by comparing the head hash or
+chain alone (mitigated in the app by the separate anchored head in `src/app/lib/anchor.js`,
+checked on load; the ledger-level limitation itself remains) — the remaining events are all valid. It is caught by comparing the head hash or
 `chainDigest(log)` with an independently kept copy (a WhatsApp receipt, a backup, or the
 server in Phase 8). The tests cover both the detectable cases and this limitation.
 

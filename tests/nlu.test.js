@@ -48,7 +48,22 @@ test('number parser: Hinglish, Hindi, Kannada, English, digits and mixed forms',
     '₹340': 340,
     '१२००': 1200,
     '೧೨೦೦': 1200,
-    '1200 udhaar': 1200
+    '1200 udhaar': 1200,
+    // Kannada fused compounds 21-99 (script + romanised) and fractions
+    'ಇಪ್ಪತ್ತೈದು': 25,
+    'ippattaidu': 25,
+    'ippattu aidu': 25,
+    'ಮೂವತ್ತೊಂದು': 31,
+    'ತೊಂಬತ್ತೊಂಬತ್ತು': 99,
+    'tombattombattu': 99,
+    'ಅರ್ಧ ಸಾವಿರ': 500,
+    'ardha savira': 500,
+    'ಕಾಲು ಸಾವಿರ': 250,
+    'ಮೂರು ಕಾಲು ಸಾವಿರ': 3250,
+    'mooru mukkaalu savira': 3750,
+    'ಮುಕ್ಕಾಲು ನೂರು': 75,
+    'ಎರಡು ಕೋಟಿ': 20000000,
+    'eradu koti': 20000000
   };  for (const [text, expected] of Object.entries(cases)) {
     assert.equal(parseAmount(text), expected, text);
   }

@@ -37,7 +37,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   chotuEndpoint: 'http://127.0.0.1:8790',
   chotuWakeEnabled: false,          // wake listener for “Hey Chotu”
   chotuWakeMode: 'browser',         // 'browser' (Web Speech) | 'local' (offline model on the Chotu service)
-  chotuVoiceLock: false             // verify the owner’s voice before commands
+  chotuVoiceLock: false,            // verify the owner’s voice before commands
+  llmEnabled: false,                // LLM draft cross-check via relay; parser stays authoritative
+  llmEndpoint: ''                   // relay base URL override (default: VITE_LLM_RELAY_URL / voice relay)
 });
 
 const isBrowser = typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';

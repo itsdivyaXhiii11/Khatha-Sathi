@@ -15,7 +15,9 @@
     "noise:baseline": "node scripts/noise-test.mjs --text-baseline",
     "voice:relay": "node scripts/voice-relay.mjs",
     "testset:build": "node testset/build-manifest.mjs",
-    "testset:validate": "node testset/validate.mjs"
+    "testset:validate": "node testset/validate.mjs",
+    "phase1:status": "node scripts/phase1-status.mjs",
+    "llm:relay": "node scripts/voice-relay.mjs"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",

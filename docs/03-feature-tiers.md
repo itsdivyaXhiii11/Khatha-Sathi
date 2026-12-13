@@ -14,10 +14,10 @@ cut order, never by "we'll do a bit of everything".
 | C5 | Ledger list, per-customer history, delete/undo | `main.jsx`, `ledger.js` |
 | C6 | Persistence across reloads | `localStorage` |
 | C7 | Honest degradation: no mic / no key → typed still works | `speech.js` `voiceStatus()` |
-| C8 | Kannada, Hindi, English input | partial: `kn` digits only, no Kannada number words |
+| C8 | Kannada, Hindi, English input | `kn` digits + number words (script/roman, compounds, fractions) |
 | C9 | CSV export | `toCSV` |
 
-Core is not "done" until C8's Kannada number words exist and the test set confirms the §8 targets.
+Core's C8 Kannada words now exist; the §8 targets still need the recorded test set (Phase 1 exit criteria, `npm run phase1:status`).
 
 ## Trust — without this they stop using it after the first mistake
 
