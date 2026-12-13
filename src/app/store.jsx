@@ -262,6 +262,7 @@ export function AppProvider({ children }) {
     return ledgerRef.current.removeCustomer(id, o);
   }, []);
   const restoreCustomer = useCallback((id) => ledgerRef.current.restoreCustomer(id), []);
+  const anonymizeCustomer = useCallback((id, opts = {}) => ledgerRef.current.anonymizeCustomer(id, opts), []);
   const verify = useCallback(() => (ledgerRef.current ? ledgerRef.current.verify() : { ok: true, shop: { checked: 0 }, suppliers: { checked: 0 } }), []);
   const exportJSON = useCallback(() => (ledgerRef.current ? ledgerRef.current.exportJSON() : emptySeed(settings.shopName)), [settings.shopName]);
   const toCSV = useCallback(() => (ledgerRef.current ? ledgerRef.current.toCSV() : ''), []);
@@ -518,6 +519,7 @@ export function AppProvider({ children }) {
     updateCustomer,
     mergeCustomers,
     removeCustomer,
+    anonymizeCustomer,
     restoreCustomer,
     verify,
     exportJSON,

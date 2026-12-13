@@ -129,6 +129,8 @@ export default function AuditTrail({ param, lang }) {
             <p><strong>{t(lang, 'audit.type')}</strong> <span>{selected.type}</span></p>
             <p><strong>{t(lang, 'audit.seq')}</strong> <span>#{selected.seq}</span></p>
             <p><strong>{t(lang, 'audit.when')}</strong> <span>{shortDate(selected.at)} {clockTime(selected.at)}</span></p>
+            {selected.actor ? <p><strong>{t(lang, 'audit.actor')}</strong> <span>{selected.actor}</span></p> : null}
+            {selected.data?.source ? <p><strong>{t(lang, 'audit.source')}</strong> <span>{selected.data.source}</span></p> : null}
             {selectedName ? <p><strong>{t(lang, 'audit.customer')}</strong> <span>{selectedName}</span></p> : null}
             {selected.data?.amount ? <p><strong>{t(lang, 'audit.amount')}</strong> <span className="num">{rupees(selected.data.amount)}</span></p> : null}
             {selected.data?.transcript ? (
