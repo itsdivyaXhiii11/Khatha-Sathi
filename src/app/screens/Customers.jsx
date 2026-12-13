@@ -112,7 +112,7 @@ function CustomerRow({ customer, lang }) {
 }
 
 function EditCustomerSheet({ lang, customer, customers, onClose }) {
-  const { updateCustomer, mergeCustomers, removeCustomer, notify, creditLimits, setCustomerCreditLimit, creditConfig } = useApp();
+  const { updateCustomer, mergeCustomers, removeCustomer, anonymizeCustomer, notify, creditLimits, setCustomerCreditLimit, creditConfig } = useApp();
   const [name, setName] = useState(customer.name || '');
   const [phone, setPhone] = useState(customer.phone || '');
   const [creditLimit, setCreditLimit] = useState(creditLimits[customer.id] ? String(creditLimits[customer.id]) : '');
@@ -121,6 +121,7 @@ function EditCustomerSheet({ lang, customer, customers, onClose }) {
   const [mergeTarget, setMergeTarget] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [forceRemove, setForceRemove] = useState(false);
+  const [confirmAnonymize, setConfirmAnonymize] = useState(false);
   const [error, setError] = useState('');
 
   const addAlias = () => {
@@ -158,6 +159,19 @@ function EditCustomerSheet({ lang, customer, customers, onClose }) {
       } else {
         setError(err?.message || t(lang, 'confirm.invalidCustomer'));
       }
+      feedback.error();
+    }
+  };
+
+  const doAnonymize = () => {
+    try {
+      anonymizeCustomer(customer.id, { reason: 'Privacy request from customer edit' });
+      feedback.success();
+      notify(t(lang, 'customers.anonymized'), 'ok');
+      onClose(true);
+      navigate('/customers');
+    } catch (err) {
+      setError(err?.message || t(lang, 'confirm.invalidCustomer'));
       feedback.error();
     }
   };
@@ -232,6 +246,20 @@ function EditCustomerSheet({ lang, customer, customers, onClose }) {
             <p className="small">{t(lang, 'customers.removeConfirm', { name: customer.name })}</p>
             <Button type="button" variant="secondary" full onClick={doRemove}>{t(lang, forceRemove ? 'customers.removeAnyway' : 'customers.removeConfirmButton')}</Button>
             <Button type="button" variant="secondary" full onClick={() => setConfirmRemove(false)}>{t(lang, 'common.cancel')}</Button>
+          </>
+        )}
+      </div>
+
+      <div className="merge-box">
+        <h3>{t(lang, 'customers.anonymizeTitle')}</h3>
+        <p className="small muted">{t(lang, 'customers.anonymizeHint')}</p>
+        {!confirmAnonymize ? (
+          <Button type="button" variant="ghost" full onClick={() => setConfirmAnonymize(true)}>{t(lang, 'customers.anonymizeButton')}</Button>
+        ) : (
+          <>
+            <p className="small">{t(lang, 'customers.anonymizeConfirm', { name: customer.name })}</p>
+            <Button type="button" variant="secondary" full onClick={doAnonymize}>{t(lang, 'customers.anonymizeConfirmButton')}</Button>
+            <Button type="button" variant="secondary" full onClick={() => setConfirmAnonymize(false)}>{t(lang, 'common.cancel')}</Button>
           </>
         )}
       </div>

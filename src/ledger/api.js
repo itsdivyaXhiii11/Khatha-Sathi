@@ -179,8 +179,9 @@ export function createLedger({
 
     const existing = customerList.find(
       (c) =>
-        candidateNames.has(normName(c.name)) ||
-        (c.aliases || []).some((a) => candidateNames.has(normName(a)))
+        !c.anonymizedAt &&
+        (candidateNames.has(normName(c.name)) ||
+          (c.aliases || []).some((a) => candidateNames.has(normName(a))))
     );
     if (existing) {
       const restored = Boolean(existing.removedAt);
@@ -223,6 +224,7 @@ export function createLedger({
   function updateCustomer(id, patch = {}) {
     const customer = customerList.find((c) => c.id === id);
     if (!customer) throw new LedgerError('NO_CUSTOMER', `updateCustomer: unknown customer "${id}"`);
+    if (customer.anonymizedAt) throw new LedgerError('ALREADY_ANONYMIZED', `updateCustomer: customer "${id}" was anonymized and cannot be edited back`);
     if (patch.name !== undefined) {
       const name = String(patch.name).trim().replace(/\s+/g, ' ').slice(0, 60);
       if (!name) throw new LedgerError('NO_NAME', 'updateCustomer: name is required');
@@ -323,10 +325,47 @@ export function createLedger({
     return { customer: copy, balance };
   }
 
+  /**
+   * Privacy-safe anonymization: erase the person's identifiers (name, phone,
+   * aliases — including alias copies left on a merge target) and hide the
+   * profile like a removal. Ledger events and the hash chain are untouched:
+   * events carry customerId only, never the name, so verification still
+   * passes. Voice transcripts inside old events are hash-committed facts and
+   * stay — that limit is disclosed in the UI/docs. Irreversible by design:
+   * restoreCustomer and updateCustomer refuse anonymized profiles.
+   */
+  function anonymizeCustomer(id, opts = {}) {
+    const customer = customerList.find((c) => c.id === id);
+    if (!customer) throw new LedgerError('NO_CUSTOMER', `anonymizeCustomer: unknown customer "${id}"`);
+    if (customer.anonymizedAt) throw new LedgerError('ALREADY_ANONYMIZED', `anonymizeCustomer: customer "${id}" is already anonymized`);
+    const at = opts.at ?? now();
+    const balance = customerBalance(id, at);
+    const erasedNames = new Set(
+      [customer.name, ...(customer.aliases || [])].map((n) => normName(n)).filter(Boolean)
+    );
+    // Scrub alias copies of this person left on merge targets / other profiles.
+    for (const other of customerList) {
+      if (other.id === id || !Array.isArray(other.aliases)) continue;
+      const kept = other.aliases.filter((a) => !erasedNames.has(normName(a)));
+      if (kept.length !== other.aliases.length) other.aliases = kept;
+    }
+    customer.name = `Anonymized ${String(id).replace(/^c_/, '').slice(0, 8)}`;
+    customer.phone = null;
+    customer.aliases = [];
+    if (customer.tags) customer.tags = [];
+    customer.removedAt = at;
+    customer.anonymizedAt = at;
+    if (opts.reason) customer.anonymizedReason = String(opts.reason).slice(0, 120);
+    const copy = { ...customer, aliases: [] };
+    emit({ kind: 'customer', customer: copy, anonymized: true });
+    return { customer: copy, balance };
+  }
+
   /** Undo a soft-remove. History was never touched, so the customer simply returns. */
   function restoreCustomer(id, opts = {}) {
     const customer = customerList.find((c) => c.id === id);
     if (!customer) throw new LedgerError('NO_CUSTOMER', `restoreCustomer: unknown customer "${id}"`);
+    if (customer.anonymizedAt) throw new LedgerError('ALREADY_ANONYMIZED', `restoreCustomer: customer "${id}" was anonymized; erased details cannot be restored`);
     if (!customer.removedAt) throw new LedgerError('NOT_REMOVED', `restoreCustomer: customer "${id}" is not removed`);
     delete customer.removedAt;
     delete customer.removedReason;
@@ -439,6 +478,7 @@ export function createLedger({
     updateCustomer,
     mergeCustomers,
     removeCustomer,
+    anonymizeCustomer,
     restoreCustomer,
     updateShop,
 
