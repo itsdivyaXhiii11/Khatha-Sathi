@@ -3,7 +3,7 @@ import Passport from '../components/Passport.jsx';
 import PilotMetrics from '../components/PilotMetrics.jsx';
 import React, { useMemo } from 'react';
 import {
-  Download, FileJson, ShieldCheck, ShieldAlert, Lock, RotateCcw, Type, FlaskConical, ChevronRight, Volume2, HandCoins
+  Download, FileJson, FileSpreadsheet, ShieldCheck, ShieldAlert, Lock, RotateCcw, Type, FlaskConical, ChevronRight, Volume2, HandCoins
 } from 'lucide-react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
@@ -14,6 +14,7 @@ import { navigate } from '../lib/router.js';
 import LanguageToggle from '../components/LanguageToggle.jsx';
 import { hashPin } from '../lib/settings.js';
 import { ForecastCard } from '../components/CreditPanels.jsx';
+import { buildSalesCsv, buildSalesXlsx } from '../lib/export.js';
 
 function download(filename, content, type) {
   try {
@@ -31,7 +32,7 @@ function download(filename, content, type) {
 
 export default function Reports({ lang }) {
   const {
-    settings, totals, ageing, events, customers, verify, toCSV, exportJSON,
+    settings, totals, ageing, events, customers, verify, exportJSON,
     updateSettings, setLanguage, lockNow, resetAll, demo, notify
   } = useApp();
 
@@ -69,7 +70,18 @@ export default function Reports({ lang }) {
   const csv = () => {
     feedback.tap();
     if (!requirePin()) return;
-    download('khatha-sathi.csv', toCSV(), 'text/csv;charset=utf-8');
+    // Localized headers/types in the shop's language (en/hi/kn), from the same rows as xlsx.
+    download('khatha-sathi.csv', buildSalesCsv(events, customers, lang), 'text/csv;charset=utf-8');
+    notify(t(lang, 'common.done'), 'ok');
+  };
+  const xlsx = () => {
+    feedback.tap();
+    if (!requirePin()) return;
+    download(
+      'khatha-sathi.xlsx',
+      buildSalesXlsx(events, customers, lang),
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
     notify(t(lang, 'common.done'), 'ok');
   };
   const backup = () => {
@@ -161,6 +173,10 @@ export default function Reports({ lang }) {
         <button type="button" className="report-action" onClick={csv}>
           <Download size={21} />
           <span>{t(lang, 'reports.exportCsv')}</span>
+        </button>
+        <button type="button" className="report-action" onClick={xlsx}>
+          <FileSpreadsheet size={21} />
+          <span>{t(lang, 'reports.exportExcel')}</span>
         </button>
         <button type="button" className="report-action" onClick={backup}>
           <FileJson size={21} />

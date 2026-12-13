@@ -53,6 +53,7 @@ For real Gnani voice, run the relay with `GNANI_API_KEY` set and point the app a
 | `src/app/lib/voice/` | Voice gate, Gnani streaming STT adapter, cached TTS, correction/undo target resolution |
 | `scripts/voice-relay.mjs` | Local relay that keeps `GNANI_API_KEY` server-side for Gnani STT/TTS |
 | `testset/` + `scripts/noise-test.mjs` | 60-utterance benchmark manifest and noise baseline scorer |
+| `src/app/lib/export.js` + `xlsx.js` | Reports downloads: localized CSV and a real `.xlsx` Excel workbook (headers/types in en/hi/kn, signed numeric amounts), plus PIN-gated JSON backup |
 | `src/app/lib/credit.js` + `backend/` | Phase 13 credit intelligence — reliability score, safe credit check (also by voice: *"Ramesh ko 500 aur de sakta hoon?"*), settlement offers, collections forecast, Learn Your Shop. Same deterministic rules in JS (offline PWA) and the Python FastAPI backend (`cd backend && pip install -r requirements-dev.txt && python -m pytest`, then `uvicorn app.main:app`). See [`docs/18-credit-intelligence.md`](docs/18-credit-intelligence.md). |
 
 ## Attribution
