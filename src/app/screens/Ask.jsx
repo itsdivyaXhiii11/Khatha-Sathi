@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, ArrowRight, MessageCircleQuestion, RefreshCw, PhoneCall } from 'lucide-react';
+import { Search, ArrowRight, MessageCircleQuestion, RefreshCw, PhoneCall, Mic } from 'lucide-react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
 import { rupees } from '../lib/format.js';
@@ -7,11 +7,13 @@ import { ShieldAlert } from 'lucide-react';
 import { feedback } from '../lib/feedback.js';
 import { resolveCustomer } from '../../nlu/customers.js';
 import Avatar from '../components/Avatar.jsx';
+import AnalyticsAnswer from '../components/AnalyticsAnswer.jsx';
+import { detectAnalyticsQuestion, answerAnalyticsQuestion } from '../lib/analyticsQa.js';
 import { navigate } from '../lib/router.js';
 
 const EXAMPLES = ['ask.example1', 'ask.example2', 'ask.example3'];
 
-export default function Ask({ lang }) {
+export default function Ask({ lang, onVoice }) {
   const { customers, events, isDisputed } = useApp();
   const [query, setQuery] = useState('');
   const [result, setResult] = useState(null);
@@ -26,6 +28,15 @@ export default function Ask({ lang }) {
     feedback.tap();
     setQuery(value);
     setAsked(true);
+    const analyticsQ = detectAnalyticsQuestion(value, { customers });
+    if (analyticsQ?.id === 'customerHistory') {
+      const customer = customers.find((c) => c.id === analyticsQ.customerId);
+      if (customer) { setResult({ kind: 'found', customer }); return; }
+    }
+    if (analyticsQ) {
+      setResult({ kind: 'analytics', result: answerAnalyticsQuestion(analyticsQ, { events, customers, now: Date.now() }) });
+      return;
+    }
     const resolution = resolveCustomer(value, customers);
     if (resolution.ambiguous && resolution.candidates.length) {
       setResult({ kind: 'ambiguous', candidates: resolution.candidates });
@@ -79,11 +90,24 @@ export default function Ask({ lang }) {
             aria-label={t(lang, 'ask.placeholder')}
             autoComplete="off"
           />
+          {onVoice ? (
+            <button type="button" className="ask-submit" aria-label={t(lang, 'home.micHint')} onClick={() => onVoice()}>
+              <Mic size={20} />
+            </button>
+          ) : null}
           <button type="submit" className="ask-submit" aria-label={t(lang, 'ask.askButton')} disabled={!query.trim()}>
             <ArrowRight size={20} />
           </button>
         </div>
       </form>
+
+      <div className="filter-chips" aria-label={t(lang, 'analytics.title')}>
+        {['analytics.q1', 'analytics.q2', 'analytics.q3', 'analytics.q4', 'analytics.q5', 'analytics.q6'].map((key) => (
+          <button key={key} type="button" className="chip" onClick={() => run(t(lang, key))}>{t(lang, key)}</button>
+        ))}
+      </div>
+
+      {result?.kind === 'analytics' ? <AnalyticsAnswer lang={lang} result={result.result} /> : null}
 
       {result?.kind === 'found' && result.customer ? (
         <div className="answer-card">

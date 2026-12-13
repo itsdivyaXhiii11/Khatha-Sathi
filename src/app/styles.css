@@ -2534,3 +2534,14 @@ button, a, input, select, textarea { touch-action: manipulation; }
 .settlement-list { margin-top:var(--space-3); }
 .settlement-list h3 { margin:0 0 var(--space-2); }
 .forecast-range { font-size:var(--text-xl); font-weight:700; margin:var(--space-1) 0; }
+
+/* Phase 3 — analytics Q&A card */
+.analytics-card { margin-top: 14px; }
+.analytics-sentence { font-size: 17px; font-weight: 600; margin: 6px 0 12px; }
+.analytics-bars { display: flex; flex-direction: column; gap: 8px; }
+.analytics-bar-row { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr auto; align-items: center; gap: 10px; font-size: 14px; }
+.analytics-bar__track { height: 12px; border-radius: 6px; background: var(--surface-sunk, #f3ead9); overflow: hidden; }
+.analytics-bar__fill { display: block; height: 100%; background: var(--saffron, #d97706); border-radius: 6px; }
+.analytics-table { width: 100%; border-collapse: collapse; }
+.analytics-table td { padding: 6px 0; border-bottom: 1px solid var(--line, #e6dccf); text-align: left; }
+.analytics-table td:last-child { text-align: right; }

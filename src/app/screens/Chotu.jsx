@@ -6,6 +6,8 @@ import { feedback } from '../lib/feedback.js';
 import { navigate } from '../lib/router.js';
 import { speakText } from '../lib/speech.js';
 import { createWakePhraseListener, wakePhraseSupported } from '../lib/wake.js';
+import { analyticsSentence } from '../components/AnalyticsAnswer.jsx';
+import { detectAnalyticsQuestion, answerAnalyticsQuestion } from '../lib/analyticsQa.js';
 import {
   DEFAULT_CHOTU_ENDPOINT,
   chotuAckCommit,
@@ -253,9 +255,20 @@ export default function Chotu({ lang }) {
       }
       setHealth({ state: 'ok', data: health.data });
     } catch (error) {
-      const message = error?.message || t(lang, 'chotu.transcribeFailed');
-      push('assistant', message);
-      if (/fetch|reach|timed out/i.test(message)) setHealth({ state: 'offline', error: message });
+      // Offline fallback: the same deterministic analytics engine as Ask/voice,
+      // so Chotu still answers analytics questions with the local service down.
+      const localQ = detectAnalyticsQuestion(message, { customers });
+      if (localQ) {
+        const localResult = answerAnalyticsQuestion(localQ, { events, customers, now: Date.now() });
+        const sentence = analyticsSentence(lang, localResult);
+        push('assistant', sentence);
+        speakReply(sentence);
+        setHealth({ state: 'offline', error: error?.message || '' });
+        return;
+      }
+      const message2 = error?.message || t(lang, 'chotu.transcribeFailed');
+      push('assistant', message2);
+      if (/fetch|reach|timed out/i.test(message2)) setHealth({ state: 'offline', error: message2 });
       feedback.error();
     } finally {
       setBusy(false);
