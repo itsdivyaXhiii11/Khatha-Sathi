@@ -1,4 +1,5 @@
 import { clearMetrics } from './lib/metrics.js';
+import { deliverReceipt } from './lib/receiptDelivery.js';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createLedger, DEFAULT_SHOP, STORAGE_KEY } from '../ledger/api.js';
 import { buildDemoLedger } from './lib/demoData.js';
@@ -282,6 +283,31 @@ export function AppProvider({ children }) {
         ...prev,
         consentLog: [...(prev.consentLog || []).slice(-59), entry]
       }));
+      // Real delivery attempt when a relay endpoint is configured and we have a number.
+      // Fire-and-forget: the outcome is appended as a follow-up message event
+      // (sent/failed with the provider id in externalRef); never blocks the commit.
+      if (customer.phone) {
+        deliverReceipt(settings, { to: customer.phone, body, channel }).then((res) => {
+          if (res.skipped || !ledgerRef.current) return;
+          try {
+            ledgerRef.current.append('message', {
+              customerId, channel, body,
+              status: res.delivered ? 'sent' : 'failed',
+              source: 'receipt-delivery',
+              ...(res.providerId ? { externalRef: String(res.providerId).slice(0, 80) } : {})
+            });
+            setSettings((prev) => ({
+              ...prev,
+              consentLog: [...(prev.consentLog || []).slice(-59), {
+                at: Date.now(),
+                action: res.delivered ? 'receipt-sent' : 'receipt-failed',
+                customerId, channel, messageId: ev.id, body,
+                note: res.delivered ? (res.providerId || '') : (res.error || '')
+              }]
+            }));
+          } catch { /* delivery outcome must never break the ledger */ }
+        }).catch(() => {});
+      }
       return ev;
     } catch {
       return null;

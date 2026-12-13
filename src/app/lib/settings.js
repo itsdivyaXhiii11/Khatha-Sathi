@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   receiptsEnabled: false,          // owner opt-in to receipts after a credit
   receiptChannel: 'whatsapp',       // 'whatsapp' | 'sms'
   receiptOptOut: [],                // customerIds that opted out of receipts
+  receiptRelayEndpoint: '',         // relay base URL for real delivery ('' = queued only)
   staffMode: false,                // staff entries tagged with staffName
   staffName: '',                    // who the shop records as "added by"
   approvalThreshold: 500,           // entries above this need owner approval when staff mode is on

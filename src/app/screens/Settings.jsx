@@ -464,6 +464,16 @@ export default function Settings({ lang }) {
           <option value="whatsapp">{t(lang, 'receipts.whatsapp')}</option>
           <option value="sms">{t(lang, 'receipts.sms')}</option>
         </select>
+        <label className="field-label" htmlFor="receipt-relay">{t(lang, 'settings.receiptRelay')}</label>
+        <input
+          id="receipt-relay"
+          className="plain-input"
+          defaultValue={settings.receiptRelayEndpoint || ''}
+          placeholder="http://localhost:8787"
+          autoComplete="off"
+          onBlur={(e) => updateSettings({ receiptRelayEndpoint: e.target.value.trim().replace(/\/+$/, '') })}
+        />
+        <p className="small muted">{t(lang, 'settings.receiptRelayHint')}</p>
         <p className="small muted">{t(lang, 'receipts.log')}</p>
         {messages.length === 0 ? (
           <p className="small muted">{t(lang, 'receipts.noMessages')}</p>

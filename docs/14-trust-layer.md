@@ -56,7 +56,10 @@ inbox/voice "resolve" → append(resolve | correction | undo) → disputed set s
 ```
 
 ## Limits (honest)
-- Receipts are queued locally with no backend — a real send needs a WhatsApp/SMS relay (same pattern as the Gnani relay).
+- Receipts queue locally by default. Real delivery runs through the relay's `POST /receipt/send`
+  (WhatsApp Cloud API or a generic SMS provider; keys server-side via `WHATSAPP_TOKEN`/`WHATSAPP_PHONE_ID`
+  or `SMS_API_KEY`/`SMS_BASE_URL`). The app attempts delivery only when Settings has a relay endpoint;
+  the outcome is appended as a `sent`/`failed` message event with the provider id in `externalRef`.
 - The dispute is derived from events (append-only); it never rewrites history.
 - Speaker enrollment is best-effort provenance, not a voice-clone gate.
 - Phone-number verification is exact digit-match against the registered phone; it does not prove the person on the line.

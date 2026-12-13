@@ -9,6 +9,9 @@
 //   POST /tts   { text, language, voice, model, audio_config }
 //   POST /llm/parse { prompt } -> { text }   (OpenAI-compatible chat completions;
 //        LLM_API_KEY + LLM_MODEL + optional LLM_BASE_URL stay server-side)
+//   POST /receipt/send { to, body, channel } -> { ok, providerId }
+//        whatsapp: Meta WhatsApp Cloud API (WHATSAPP_TOKEN + WHATSAPP_PHONE_ID)
+//        sms: generic JSON provider (SMS_BASE_URL + SMS_API_KEY, POST /send)
 //   GET  /health
 //
 // This is intentionally small and auditable. It is not a multi-tenant service: add your own
@@ -22,6 +25,11 @@ const GNANI_KEY = String(process.env.GNANI_API_KEY || '').trim();
 const LLM_KEY = String(process.env.LLM_API_KEY || '').trim();
 const LLM_BASE_URL = String(process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
 const LLM_MODEL = String(process.env.LLM_MODEL || '').trim();
+const WHATSAPP_TOKEN = String(process.env.WHATSAPP_TOKEN || '').trim();
+const WHATSAPP_PHONE_ID = String(process.env.WHATSAPP_PHONE_ID || '').trim();
+const WHATSAPP_BASE_URL = String(process.env.WHATSAPP_BASE_URL || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+const SMS_API_KEY = String(process.env.SMS_API_KEY || '').trim();
+const SMS_BASE_URL = String(process.env.SMS_BASE_URL || '').replace(/\/+$/, '');
 const STT_URL = 'wss://api.vachana.ai/stt/v3/stream';
 const TTS_URL = 'https://api.vachana.ai/api/v1/tts/inference';
 const LANGUAGES = new Set(['hi-IN', 'kn-IN', 'en-IN', 'indic-auto']);
@@ -68,7 +76,11 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify({
       ok: true,
       configured: Boolean(GNANI_KEY),
-      llm: Boolean(LLM_KEY && LLM_MODEL)
+      llm: Boolean(LLM_KEY && LLM_MODEL),
+      receipts: {
+        whatsapp: Boolean(WHATSAPP_TOKEN && WHATSAPP_PHONE_ID),
+        sms: Boolean(SMS_API_KEY && SMS_BASE_URL)
+      }
     }));
     return;
   }
@@ -102,6 +114,76 @@ const server = http.createServer(async (req, res) => {
       const text = data?.choices?.[0]?.message?.content || '';
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ text }));
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: String(err?.message || err) }));
+    }
+    return;
+  }
+
+  if (url.pathname === '/receipt/send' && req.method === 'POST') {
+    try {
+      const payload = JSON.parse(await readBody(req, 16_000) || '{}');
+      const channel = String(payload.channel || 'whatsapp').toLowerCase();
+      const body = String(payload.body || '').trim();
+      let to = String(payload.to || '').replace(/[^\d+]/g, '');
+      if (!body || body.length > 1000) throw new Error('bad body');
+      if (to.startsWith('+')) to = to.slice(1);
+      if (!/^\d{10,15}$/.test(to)) throw new Error('bad phone number');
+      if (to.length === 10) to = `91${to}`; // Indian numbers are the pilot scope
+
+      if (channel === 'whatsapp') {
+        if (!WHATSAPP_TOKEN || !WHATSAPP_PHONE_ID) {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'WHATSAPP_TOKEN/WHATSAPP_PHONE_ID are not set' }));
+          return;
+        }
+        const upstream = await fetch(`${WHATSAPP_BASE_URL}/${WHATSAPP_PHONE_ID}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to,
+            type: 'text',
+            text: { body }
+          })
+        });
+        const data = await upstream.json().catch(() => ({}));
+        if (!upstream.ok) {
+          res.writeHead(upstream.status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'whatsapp send failed', detail: JSON.stringify(data).slice(0, 300) }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, channel, providerId: data?.messages?.[0]?.id || null }));
+        return;
+      }
+
+      if (channel === 'sms') {
+        if (!SMS_API_KEY || !SMS_BASE_URL) {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'SMS_API_KEY/SMS_BASE_URL are not set' }));
+          return;
+        }
+        const upstream = await fetch(`${SMS_BASE_URL}/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SMS_API_KEY}` },
+          body: JSON.stringify({ to, body })
+        });
+        const data = await upstream.json().catch(() => ({}));
+        if (!upstream.ok) {
+          res.writeHead(upstream.status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'sms send failed', detail: JSON.stringify(data).slice(0, 300) }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, channel, providerId: data?.id || data?.messageId || null }));
+        return;
+      }
+
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'bad channel' }));
     } catch (err) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: String(err?.message || err) }));
@@ -253,4 +335,6 @@ server.listen(PORT, () => {
   console.log(`Voice relay listening on http://localhost:${PORT}`);
   console.log(GNANI_KEY ? 'Gnani key: loaded (server-side only)' : 'Gnani key: missing — set GNANI_API_KEY');
   console.log(LLM_KEY && LLM_MODEL ? `LLM: ${LLM_MODEL} via ${LLM_BASE_URL} (server-side only)` : 'LLM: missing — set LLM_API_KEY and LLM_MODEL');
+  console.log(WHATSAPP_TOKEN && WHATSAPP_PHONE_ID ? 'WhatsApp receipts: configured (server-side only)' : 'WhatsApp receipts: missing — set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID');
+  console.log(SMS_API_KEY && SMS_BASE_URL ? 'SMS receipts: configured (server-side only)' : 'SMS receipts: missing — set SMS_API_KEY and SMS_BASE_URL');
 });
