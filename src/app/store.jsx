@@ -237,7 +237,7 @@ export function AppProvider({ children }) {
   const balances = useMemo(() => (ledger ? ledger.getBalances() : []), [ledger, version]);
   const allProfiles = useMemo(() => (ledger ? ledger.getCustomers() : []), [ledger, version]);
   const customers = useMemo(
-    () => mergeCustomerRows(allProfiles.filter((c) => !c.mergedInto), balances),
+    () => mergeCustomerRows(allProfiles.filter((c) => !c.mergedInto && !c.removedAt), balances),
     [allProfiles, balances]
   );
   const totals = useMemo(() => (ledger ? ledger.getTotals() : { outstanding: 0, advances: 0, net: 0, debtors: 0, customers: 0 }), [ledger, version]);
@@ -256,6 +256,12 @@ export function AppProvider({ children }) {
   const addCustomer = useCallback((payload) => ledgerRef.current.addCustomer(payload), []);
   const updateCustomer = useCallback((id, patch) => ledgerRef.current.updateCustomer(id, patch), []);
   const mergeCustomers = useCallback((payload) => ledgerRef.current.mergeCustomers(payload), []);
+  const removeCustomer = useCallback((idOrPayload, opts = {}) => {
+    const id = typeof idOrPayload === 'object' ? idOrPayload.id : idOrPayload;
+    const o = typeof idOrPayload === 'object' ? { ...idOrPayload, ...opts } : opts;
+    return ledgerRef.current.removeCustomer(id, o);
+  }, []);
+  const restoreCustomer = useCallback((id) => ledgerRef.current.restoreCustomer(id), []);
   const verify = useCallback(() => (ledgerRef.current ? ledgerRef.current.verify() : { ok: true, shop: { checked: 0 }, suppliers: { checked: 0 } }), []);
   const exportJSON = useCallback(() => (ledgerRef.current ? ledgerRef.current.exportJSON() : emptySeed(settings.shopName)), [settings.shopName]);
   const toCSV = useCallback(() => (ledgerRef.current ? ledgerRef.current.toCSV() : ''), []);
@@ -511,6 +517,8 @@ export function AppProvider({ children }) {
     addCustomer,
     updateCustomer,
     mergeCustomers,
+    removeCustomer,
+    restoreCustomer,
     verify,
     exportJSON,
     toCSV,

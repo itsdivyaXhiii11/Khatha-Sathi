@@ -112,13 +112,15 @@ function CustomerRow({ customer, lang }) {
 }
 
 function EditCustomerSheet({ lang, customer, customers, onClose }) {
-  const { updateCustomer, mergeCustomers, notify, creditLimits, setCustomerCreditLimit, creditConfig } = useApp();
+  const { updateCustomer, mergeCustomers, removeCustomer, notify, creditLimits, setCustomerCreditLimit, creditConfig } = useApp();
   const [name, setName] = useState(customer.name || '');
   const [phone, setPhone] = useState(customer.phone || '');
   const [creditLimit, setCreditLimit] = useState(creditLimits[customer.id] ? String(creditLimits[customer.id]) : '');
   const [aliasInput, setAliasInput] = useState('');
   const [aliases, setAliases] = useState((customer.aliases || []).filter((a) => a !== customer.name?.toLowerCase?.()));
   const [mergeTarget, setMergeTarget] = useState('');
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [forceRemove, setForceRemove] = useState(false);
   const [error, setError] = useState('');
 
   const addAlias = () => {
@@ -138,6 +140,24 @@ function EditCustomerSheet({ lang, customer, customers, onClose }) {
       onClose(true);
     } catch {
       setError(t(lang, 'confirm.invalidCustomer'));
+      feedback.error();
+    }
+  };
+
+  const doRemove = () => {
+    try {
+      removeCustomer(customer.id, { force: forceRemove, reason: 'Removed from customer edit' });
+      feedback.success();
+      notify(t(lang, 'customers.removed'), 'ok');
+      onClose(true);
+      navigate('/customers');
+    } catch (err) {
+      if (err?.code === 'HAS_BALANCE') {
+        setForceRemove(true);
+        setError(t(lang, 'customers.removeDue', { amount: rupees(Math.abs(err.balance ?? customer.balance ?? 0)) }));
+      } else {
+        setError(err?.message || t(lang, 'confirm.invalidCustomer'));
+      }
       feedback.error();
     }
   };
@@ -200,6 +220,20 @@ function EditCustomerSheet({ lang, customer, customers, onClose }) {
           {customers.filter((c) => c.id !== customer.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <Button type="button" variant="secondary" full onClick={doMerge} disabled={!mergeTarget}>{t(lang, 'customers.mergeButton')}</Button>
+      </div>
+
+      <div className="merge-box">
+        <h3>{t(lang, 'customers.removeTitle')}</h3>
+        <p className="small muted">{t(lang, forceRemove ? 'customers.removeForceHint' : 'customers.removeHint')}</p>
+        {!confirmRemove ? (
+          <Button type="button" variant="ghost" full onClick={() => setConfirmRemove(true)}>{t(lang, 'customers.removeButton')}</Button>
+        ) : (
+          <>
+            <p className="small">{t(lang, 'customers.removeConfirm', { name: customer.name })}</p>
+            <Button type="button" variant="secondary" full onClick={doRemove}>{t(lang, forceRemove ? 'customers.removeAnyway' : 'customers.removeConfirmButton')}</Button>
+            <Button type="button" variant="secondary" full onClick={() => setConfirmRemove(false)}>{t(lang, 'common.cancel')}</Button>
+          </>
+        )}
       </div>
     </Sheet>
   );
