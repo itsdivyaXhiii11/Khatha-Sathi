@@ -10,7 +10,7 @@ export function buildDemoLedger() {
     customers,
     suppliers: seed.suppliers,
     events: seed.events,
-    extras: seed.extras || {}
+    extras: seed.extras || {},
     supplierEvents: seed.supplierEvents
   });
   const { customer } = ledger.addCustomer({ name: 'Ramesh Gowda', aliases: ['ramesh gowda'], phone: '98450 11299' });
