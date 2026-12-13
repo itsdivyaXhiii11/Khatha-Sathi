@@ -60,10 +60,19 @@ export function createLedger({
   const normName = (value) => String(value ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 
   function assertCustomer(id, where) {
-    if (!customerById().has(id)) {
+    const customer = customerList.find((c) => c.id === id);
+    if (!customer) {
       throw new LedgerError('NO_CUSTOMER', `${where}: unknown customer "${id}"`);
     }
+    if (customer.removedAt) {
+      throw new LedgerError('CUSTOMER_REMOVED', `${where}: customer "${id}" was removed`);
+    }
   }
+
+  const customerBalance = (id, asOf) =>
+    replay(log, { asOf }).effective
+      .filter((e) => e.customerId === id)
+      .reduce((sum, e) => sum + (e.signed || 0), 0);
 
   /** A stable, human-readable id. Indic names keep their letters; punctuation becomes `_`. */
   function customerIdFor(name) {
@@ -174,7 +183,13 @@ export function createLedger({
         (c.aliases || []).some((a) => candidateNames.has(normName(a)))
     );
     if (existing) {
-      return { customer: { ...existing, aliases: [...(existing.aliases || [])] }, created: false };
+      const restored = Boolean(existing.removedAt);
+      if (restored) {
+        delete existing.removedAt;
+        delete existing.removedReason;
+        emit({ kind: 'customer', customer: { ...existing, aliases: [...(existing.aliases || [])] }, restored: true });
+      }
+      return { customer: { ...existing, aliases: [...(existing.aliases || [])] }, created: false, restored };
     }
 
     const customer = {
@@ -284,6 +299,42 @@ export function createLedger({
     return { target: targetCopy, source: sourceCopy, moved: moved.length };
   }
 
+  /**
+   * Remove a customer (soft-remove). The profile and every ledger event stay intact
+   * for audit/balances history; the customer disappears from lists, name resolution
+   * and new entries. Refuses while money is outstanding unless opts.force.
+   */
+  function removeCustomer(id, opts = {}) {
+    const customer = customerList.find((c) => c.id === id);
+    if (!customer) throw new LedgerError('NO_CUSTOMER', `removeCustomer: unknown customer "${id}"`);
+    if (customer.mergedInto) throw new LedgerError('ALREADY_MERGED', `removeCustomer: customer "${id}" is already merged`);
+    if (customer.removedAt) throw new LedgerError('ALREADY_REMOVED', `removeCustomer: customer "${id}" is already removed`);
+    const at = opts.at ?? now();
+    const balance = customerBalance(id, at);
+    if (balance !== 0 && !opts.force) {
+      const err = new LedgerError('HAS_BALANCE', `removeCustomer: customer "${id}" still has balance ${balance}`);
+      err.balance = balance;
+      throw err;
+    }
+    customer.removedAt = at;
+    if (opts.reason) customer.removedReason = String(opts.reason).slice(0, 120);
+    const copy = { ...customer, aliases: [...(customer.aliases || [])] };
+    emit({ kind: 'customer', customer: copy, removed: true });
+    return { customer: copy, balance };
+  }
+
+  /** Undo a soft-remove. History was never touched, so the customer simply returns. */
+  function restoreCustomer(id, opts = {}) {
+    const customer = customerList.find((c) => c.id === id);
+    if (!customer) throw new LedgerError('NO_CUSTOMER', `restoreCustomer: unknown customer "${id}"`);
+    if (!customer.removedAt) throw new LedgerError('NOT_REMOVED', `restoreCustomer: customer "${id}" is not removed`);
+    delete customer.removedAt;
+    delete customer.removedReason;
+    const copy = { ...customer, aliases: [...(customer.aliases || [])] };
+    emit({ kind: 'customer', customer: copy, restored: true });
+    return copy;
+  }
+
   const state = (opts) => replay(log, opts);
 
   return {
@@ -387,6 +438,8 @@ export function createLedger({
     addCustomer,
     updateCustomer,
     mergeCustomers,
+    removeCustomer,
+    restoreCustomer,
     updateShop,
 
     /** Demo/test helper: append an event and return the new derived balance for that customer. */
