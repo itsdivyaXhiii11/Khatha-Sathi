@@ -29,6 +29,24 @@ Entry commands (“Ramesh ka 340 udhaar likho”) and per-customer balance asks
 analytics wording (plus an interrogative for money-flow questions), and the
 voice path skips analytics while a clarification is in progress.
 
+## Wake Mode (“Hey Chotu”)
+
+Saying the wake phrase anywhere outside the Chotu screen lights the whole page
+into Wake Mode (`ChotuWakeMode.jsx`): the current screen stays preserved
+underneath a warm saffron glow, Chotu's orb pulses while listening, and the
+live transcript appears in a caption bar. The following command goes through
+the same `handleVoiceText` pipeline as the mic button (entries, balance,
+analytics, clarifications with tappable choices, confirmation before writes),
+then Wake Mode sleeps back to the previous screen once the flow finishes
+(9 s no-speech timeout, 30 s safety timeout, or the ✕ button). Suggestion
+chips and a typed fallback are built into the caption bar.
+
+Wake sources, in Settings: **Browser speech** (Web Speech, en/hi/kn — needs
+Chrome and microphone permission; the app must be open) or **On this computer**
+(local openWakeWord model via the Chotu service; untrained model = unavailable,
+browser mode remains). The BottomNav mic button is the push-to-talk fallback
+when wake listening is off or unsupported.
+
 ## Surfaces
 
 - **Ask screen**: same input accepts customer names or analytics questions;
