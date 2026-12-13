@@ -46,7 +46,7 @@ Source of truth: [`scripts/issues.json`](../scripts/issues.json). Applied with
 - [x] Risk register
 - [x] Keys checklist
 - [x] Branch rules, CI, PR template, this board
-- [ ] 3–5 interviews done
+- [ ] 3–5 interviews done (`interviews/<slug>.md`; measure with `npm run phase1:status`)
 - [ ] 60 recordings annotated
 - [ ] Vendor keys/sandboxes requested
 - [ ] Native Kannada review

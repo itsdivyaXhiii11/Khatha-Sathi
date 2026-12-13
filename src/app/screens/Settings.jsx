@@ -6,6 +6,7 @@ import { feedback } from '../lib/feedback.js';
 import { hashPin, isPinSet } from '../lib/settings.js';
 import { encryptJson, decryptJson } from '../lib/crypto.js';
 import { saveLedgerSnapshot, clearLedgerStorage } from '../lib/secureStore.js';
+import { clearAnchor } from '../lib/anchor.js';
 import LanguageToggle from '../components/LanguageToggle.jsx';
 import Button from '../components/Button.jsx';
 import { navigate } from '../lib/router.js';
@@ -35,6 +36,7 @@ export default function Settings({ lang }) {
   const [speakerPhrase, setSpeakerPhrase] = useState('');
   const [chotuEndpointDraft, setChotuEndpointDraft] = useState(settings.chotuEndpoint || DEFAULT_CHOTU_ENDPOINT);
   const [chotuStatus, setChotuStatus] = useState(null);
+  const [llmEndpointDraft, setLlmEndpointDraft] = useState(settings.llmEndpoint || '');
   // Phase 13 — credit rules + Learn Your Shop
   const [termsDays, setTermsDays] = useState(String(creditConfig.termsDays));
   const [graceDays, setGraceDays] = useState(String(creditConfig.graceDays));
@@ -123,6 +125,7 @@ export default function Settings({ lang }) {
         extras: snapshot.extras || {}
       });
       await clearLedgerStorage();
+      clearAnchor();
       await saveLedgerSnapshot(snapshot, { pin: null });
       notify(t(lang, 'settings.restored'), 'ok');
       feedback.success();
@@ -366,6 +369,39 @@ export default function Settings({ lang }) {
             <p className="tiny muted">{t(lang, 'settings.chotuPrivacy')}</p>
           </>
         ) : null}
+      </section>
+
+      <section className="settings-card">
+        <h2>{t(lang, 'settings.llmTitle')}</h2>
+        <p className="small muted">{t(lang, 'settings.llmHint')}</p>
+        <div className="setting-row">
+          <div className="setting-row__text">
+            <strong>{t(lang, 'settings.llmEnable')}</strong>
+          </div>
+          <button
+            type="button"
+            className={`btn btn--sm ${settings.llmEnabled ? 'btn--primary' : 'btn--secondary'}`}
+            role="switch"
+            aria-checked={Boolean(settings.llmEnabled)}
+            onClick={() => { feedback.tap(); updateSettings({ llmEnabled: !settings.llmEnabled }); }}
+          >
+            {settings.llmEnabled ? t(lang, 'settings.on') : t(lang, 'settings.off')}
+          </button>
+        </div>
+        <label className="field-label" htmlFor="llm-endpoint">{t(lang, 'settings.llmEndpoint')}</label>
+        <input
+          id="llm-endpoint"
+          className="plain-input"
+          value={llmEndpointDraft}
+          onChange={(event) => setLlmEndpointDraft(event.target.value)}
+          placeholder="http://localhost:8787"
+          autoComplete="off"
+        />
+        <button type="button" className="btn btn--secondary btn--sm" onClick={() => {
+          updateSettings({ llmEndpoint: llmEndpointDraft.trim().replace(/\/+$/, '') });
+          feedback.success();
+          notify(t(lang, 'common.done'), 'ok');
+        }}>{t(lang, 'common.save')}</button>
       </section>
 
       <section className="settings-card">

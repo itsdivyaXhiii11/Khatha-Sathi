@@ -6,6 +6,7 @@ import { loadSettings, saveSettings, resetSettings, isPinSet, verifyPin, hashPin
 import { mergeCustomerRows } from './lib/format.js';
 import { clearLedgerStorage, getLedgerMeta, loadLedgerSnapshot, saveLedgerSnapshot } from './lib/secureStore.js';
 import { storageErrorKey } from './lib/storage.js';
+import { headOfSnapshot, writeAnchor, checkAnchor, clearAnchor } from './lib/anchor.js';
 import {
   DEFAULT_CREDIT_CONFIG, mergeCreditConfig, settlementFigures, settlementValidUntil,
   settlementMessage, settlementStatus, SETTLEMENT_TRANSITIONS
@@ -154,6 +155,13 @@ export function AppProvider({ children }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demo]);
 
+  // Anchor check on load: a truncated/replaced chain head vs the last saved anchor.
+  useEffect(() => {
+    if (!ledger || demo) return;
+    const result = checkAnchor(ledger.exportJSON());
+    if (!result.ok) setStorageWarning('storage.tampered');
+  }, [ledger, demo]);
+
   // Subscribe/persist
   useEffect(() => {
     if (!ledger) return;
@@ -162,7 +170,10 @@ export function AppProvider({ children }) {
         setVersion((v) => v + 1);
         if (!demo) {
           const pin = pinRef.current;
-          persistSnapshot(ledger.exportJSON(), pin || null);
+          const snapshot = ledger.exportJSON();
+          persistSnapshot(snapshot, pin || null).then((saved) => {
+            if (saved) writeAnchor(headOfSnapshot(snapshot));
+          });
         }
       }
     });
@@ -443,6 +454,7 @@ export function AppProvider({ children }) {
   const resetAll = useCallback(async () => {
     try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
     clearMetrics();
+    clearAnchor();
     await clearLedgerStorage().catch(() => {});
     resetSettings();
     window.location.hash = '';
