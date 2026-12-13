@@ -143,6 +143,13 @@ async function synthesizeGnani(text, lang) {
  * `ended` is false when the browser never reported completion (we refuse to start the
  * read-back cancel listener in that case, so the assistant cannot hear its own words).
  */
+const startListeners = new Set();
+/** Called when a reply is ready to play. Returns an unsubscribe function. */
+export function onSpeechStart(fn) {
+  startListeners.add(fn);
+  return () => startListeners.delete(fn);
+}
+
 export async function speakText(text, lang = 'hi') {
   const value = String(text ?? '').trim();
   if (!value) return { ok: false, ended: false, provider: 'none' };
@@ -151,6 +158,7 @@ export async function speakText(text, lang = 'hi') {
 
   const gnani = await synthesizeGnani(value, lang);
   if (seq !== currentSeq) return { ok: false, ended: false, provider: 'cancelled' };
+  startListeners.forEach((fn) => fn());
   if (gnani?.url) {
     const played = await playAudio(gnani.url);
     if (seq !== currentSeq) return { ok: false, ended: false, provider: 'cancelled' };

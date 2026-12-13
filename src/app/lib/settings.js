@@ -14,6 +14,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   tutorialDone: false,
   micGranted: false,
   largeText: false,
+  pilotStartedAt: null,
+  paperCounts: {},
   hotWords: [],
   // Phase 13 — Learn Your Shop: [{ heard, meant, kind, targetId }] transcript fixes,
   // applied before parsing. Shop preferences, like hotWords.

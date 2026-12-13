@@ -1,6 +1,7 @@
+import { clearMetrics } from './lib/metrics.js';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createLedger, DEFAULT_SHOP, STORAGE_KEY } from '../ledger/api.js';
-import { buildSeed } from '../ledger/seed.js';
+import { buildDemoLedger } from './lib/demoData.js';
 import { loadSettings, saveSettings, resetSettings, isPinSet, verifyPin, hashPin, shouldLockOnLaunch, DEFAULT_SETTINGS } from './lib/settings.js';
 import { mergeCustomerRows } from './lib/format.js';
 import { clearLedgerStorage, getLedgerMeta, loadLedgerSnapshot, saveLedgerSnapshot } from './lib/secureStore.js';
@@ -42,18 +43,6 @@ function makeLedger(initial, settings) {
     try { ledger.updateShop({ name: settings.shopName, language: settings.language }); } catch { /* keep default */ }
   }
   return ledger;
-}
-
-function buildDemoLedger() {
-  const seed = buildSeed();
-  return createLedger({
-    shop: { ...seed.shop, name: 'Khatha-Sathi Demo Store' },
-    customers: seed.customers,
-    suppliers: seed.suppliers,
-    events: seed.events,
-    supplierEvents: seed.supplierEvents,
-    extras: seed.extras || {}
-  });
 }
 
 function loadSyncPlain() {
@@ -453,6 +442,7 @@ export function AppProvider({ children }) {
 
   const resetAll = useCallback(async () => {
     try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+    clearMetrics();
     await clearLedgerStorage().catch(() => {});
     resetSettings();
     window.location.hash = '';

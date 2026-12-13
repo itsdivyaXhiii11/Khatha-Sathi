@@ -108,3 +108,24 @@ export function summarize(rows) {
     entryCorrectRate: cell.scored ? cell.hit / cell.scored : null
   })).sort((a, b) => `${a.lang}${a.noise}`.localeCompare(`${b.lang}${b.noise}`));
 }
+
+export function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { field += '"'; i += 1; }
+      else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n') { row.push(field.replace(/\r$/, '')); rows.push(row); row = []; field = ''; }
+    else field += ch;
+  }
+  if (field || row.length) { row.push(field.replace(/\r$/, '')); rows.push(row); }
+  const [header, ...body] = rows.filter((r) => r.some((v) => v !== ''));
+  return body.map((values) => Object.fromEntries(header.map((key, i) => [key, values[i] ?? ''])));
+}

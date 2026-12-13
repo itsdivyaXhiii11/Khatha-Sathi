@@ -222,6 +222,20 @@ test('intent detection distinguishes udhaar, payment, balance, correction and un
   assert.equal(detectIntent('Ramesh ne 200 diye').intent, 'repay');
 });
 
+test('Kannada negations read as correction, never as a new customer', async () => {
+  assert.equal(detectIntent('ಅಲ್ಲ, 430').intent, 'correct');
+  assert.equal(detectIntent('ಇಲ್ಲ, 430').intent, 'correct');
+  assert.equal(detectIntent('ಬೇಡ, 430').intent, 'correct');
+  assert.equal(detectIntent('ಇಲ್ಲ ಇಲ್ಲ, 430').intent, 'correct');
+  assert.notEqual(detectIntent('ಅಲ್ಲಿ 430').intent, 'correct');
+  const r = await parseEntry('ಅಲ್ಲ, 430', { customers: [], now: Date.UTC(2026, 11, 13) });
+  assert.equal(r.intent, 'correct');
+  assert.equal(r.type, 'correction');
+  assert.equal(r.amount, 430);
+  assert.notEqual(r.customer?.name, 'ಅಲ್ಲ');
+  assert.notEqual(r.customer?.name, 'ಅಲಲ');
+});
+
 test('language detection and items extraction', () => {
   assert.equal(detectLanguage('Ramesh ka 340'), 'en');
   assert.equal(detectLanguage('रमेश का 340'), 'hi');

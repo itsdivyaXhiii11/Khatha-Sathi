@@ -2496,6 +2496,12 @@ button, a, input, select, textarea { touch-action: manipulation; }
 @media (max-width: 480px) { .install-card { align-items:flex-start; } .install-card .btn { align-self:stretch; } .backup-nudge { align-items:flex-start; flex-direction:column; } .storage-banner { align-items:flex-start; flex-direction:column; } }
 @media print { .install-card, .backup-nudge, .storage-banner { display:none !important; } }
 
+@media print {
+  body:has(.passport) * { visibility: hidden; }
+  body:has(.passport) .passport, body:has(.passport) .passport * { visibility: visible; }
+  body:has(.passport) .passport { position: absolute; left: 0; top: 0; width: 100%; color: #000; background: #fff; }
+  .passport .no-print { display: none; }
+}
 /* Phase 13 — credit intelligence */
 .credit-card { margin:0 0 var(--space-4); padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface); }
 .credit-card__head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); margin-bottom:var(--space-2); }
