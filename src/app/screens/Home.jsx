@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Mic, Undo2, ChevronRight, ShieldCheck, ShieldAlert, AlertTriangle, ArrowUpRight, ArrowDownLeft, NotebookPen
+  Mic, Undo2, ChevronRight, ShieldCheck, ShieldAlert, AlertTriangle, ArrowUpRight, ArrowDownLeft, NotebookPen, Bot
 } from 'lucide-react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
@@ -66,6 +66,17 @@ export default function Home({ lang, onVoice, onManual }) {
       </header>
 
       <InstallPrompt lang={lang} />
+
+      {settings.chotuEnabled ? (
+        <button type="button" className="chotu-home-card" onClick={() => { feedback.tap(); navigate('/chotu'); }}>
+          <span className="chotu-home-card__icon"><Bot size={22} /></span>
+          <span className="chotu-home-card__text">
+            <strong>{t(lang, 'home.chotu')}</strong>
+            <span className="small muted">{t(lang, settings.chotuWakeEnabled ? 'home.chotuWakeHint' : 'home.chotuHint')}</span>
+          </span>
+          <ChevronRight size={19} />
+        </button>
+      ) : null}
 
       <section className="balance-hero">
         <div className="balance-hero__top">

@@ -16,6 +16,15 @@ interviews/*.wav
 # internal screenshots of the design prototype
 design/.shots/
 
+# Chotu local runtime: secrets, personal voice data, models and venv
+.local/
+services/chotu/.env
+services/chotu/**/*.pt
+services/chotu/**/*.onnx
+services/chotu/**/*.wav
+services/chotu/**/__pycache__/
+**/__pycache__/
+*.py[cod]
 # Phase 13 Python backend artifacts
 backend/.venv/
 backend/__pycache__/

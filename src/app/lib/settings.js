@@ -29,7 +29,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
   speakers: [],                     // [{ id, name, phrase, enrolledAt }] best-effort enrollment
   // Phase 11 — offline-first and data safety
   lastBackupAt: 0,                  // last successful JSON/encrypted JSON export
-  backupReminderDismissedAt: 0      // snoozes the weekly reminder for seven days
+  backupReminderDismissedAt: 0,     // snoozes the weekly reminder for seven days
+  // Phase 12 — optional local Chotu companion (never a cloud endpoint by default)
+  chotuEnabled: false,
+  chotuEndpoint: 'http://127.0.0.1:8790',
+  chotuWakeEnabled: false,          // wake listener for “Hey Chotu”
+  chotuWakeMode: 'browser',         // 'browser' (Web Speech) | 'local' (offline model on the Chotu service)
+  chotuVoiceLock: false             // verify the owner’s voice before commands
 });
 
 const isBrowser = typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';

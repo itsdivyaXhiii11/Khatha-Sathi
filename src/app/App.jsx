@@ -23,6 +23,8 @@ import Reports from './screens/Reports.jsx';
 import AuditTrail from './screens/AuditTrail.jsx';
 import DisputesInbox from './screens/DisputesInbox.jsx';
 import SettingsScreen from './screens/Settings.jsx';
+import Chotu from './screens/Chotu.jsx';
+import ChotuWake from './components/ChotuWake.jsx';
 import LockScreen from './screens/LockScreen.jsx';
 import VoiceOverlay from './components/VoiceOverlay.jsx';
 import ConfirmSheet from './components/ConfirmSheet.jsx';
@@ -82,6 +84,13 @@ export default function App() {
   const [flow, setFlow] = useState(IDLE);
   const flowRef = useRef(IDLE);
   flowRef.current = flow;
+
+  // The wake-phrase listener must release the microphone while another voice flow runs.
+  useEffect(() => {
+    const active = flow.mode !== 'idle';
+    window.__ksVoiceActive = active;
+    window.dispatchEvent(new CustomEvent('khatha:voice-state', { detail: { active } }));
+  }, [flow.mode]);
 
   const [readback, setReadback] = useState(null);
   const [pinGate, setPinGate] = useState(null);
@@ -1078,8 +1087,10 @@ export default function App() {
         {route.name === 'bahi' ? <BahiImport lang={lang} /> : null}
         {route.name === 'khata' ? <Suppliers param={route.param} lang={lang} /> : null}
         {route.name === 'settings' ? <SettingsScreen lang={lang} /> : null}
+        {route.name === 'chotu' ? <Chotu lang={lang} /> : null}
       </main>
 
+      <ChotuWake />
       <BottomNav active={route.name} lang={lang} onMic={() => startVoice()} />
 
       {flow.mode === 'review' ? (

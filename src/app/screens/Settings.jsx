@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowLeft, Lock, Download, Upload, Shield, Trash2, Plus, X, FileJson, FileSpreadsheet, KeyRound, Mic, UserCog, MessageSquareText, Gauge, GraduationCap } from 'lucide-react';
+import { ArrowLeft, Lock, Download, Upload, Shield, Trash2, Plus, X, FileJson, FileSpreadsheet, KeyRound, Mic, UserCog, MessageSquareText, Bot, RefreshCw, Gauge, GraduationCap } from 'lucide-react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
 import { feedback } from '../lib/feedback.js';
@@ -12,6 +12,7 @@ import { navigate } from '../lib/router.js';
 import { createBackup, unwrapBackup } from '../lib/backup.js';
 import { createLedger } from '../../ledger/api.js';
 import { resolveName, coreName } from '../lib/credit.js';
+import { DEFAULT_CHOTU_ENDPOINT, chotuHealth } from '../lib/chotu.js';
 
 function download(filename, content, type) {
   const blob = new Blob([content], { type });
@@ -32,6 +33,8 @@ export default function Settings({ lang }) {
   const [approvalThreshold, setApprovalThreshold] = useState(String(settings.approvalThreshold ?? 500));
   const [speakerName, setSpeakerName] = useState('');
   const [speakerPhrase, setSpeakerPhrase] = useState('');
+  const [chotuEndpointDraft, setChotuEndpointDraft] = useState(settings.chotuEndpoint || DEFAULT_CHOTU_ENDPOINT);
+  const [chotuStatus, setChotuStatus] = useState(null);
   // Phase 13 — credit rules + Learn Your Shop
   const [termsDays, setTermsDays] = useState(String(creditConfig.termsDays));
   const [graceDays, setGraceDays] = useState(String(creditConfig.graceDays));
@@ -175,6 +178,35 @@ export default function Settings({ lang }) {
     updateSettings({ speakers: (settings.speakers || []).filter((sp) => sp.id !== id) });
   };
 
+  const toggleChotu = () => {
+    feedback.tap();
+    const next = !settings.chotuEnabled;
+    updateSettings({ chotuEnabled: next, chotuEndpoint: chotuEndpointDraft || DEFAULT_CHOTU_ENDPOINT });
+    if (!next) setChotuStatus(null);
+  };
+
+  const saveChotuEndpoint = () => {
+    const endpoint = (chotuEndpointDraft.trim() || DEFAULT_CHOTU_ENDPOINT).replace(/\/+$/, '');
+    setChotuEndpointDraft(endpoint);
+    updateSettings({ chotuEndpoint: endpoint });
+    setChotuStatus(null);
+    feedback.success();
+    notify(t(lang, 'common.done'), 'ok');
+  };
+
+  const checkChotu = async () => {
+    const endpoint = (chotuEndpointDraft.trim() || DEFAULT_CHOTU_ENDPOINT).replace(/\/+$/, '');
+    setChotuStatus({ state: 'checking' });
+    try {
+      const data = await chotuHealth({ ...settings, chotuEndpoint: endpoint });
+      setChotuStatus({ state: 'ok', data });
+      feedback.success();
+    } catch (error) {
+      setChotuStatus({ state: 'offline', error: error.message });
+      feedback.error();
+    }
+  };
+
   const saveCreditRules = () => {
     try {
       updateCreditConfig({
@@ -248,6 +280,92 @@ export default function Settings({ lang }) {
           </div>
           <LanguageToggle value={lang} onChange={setLanguage} />
         </div>
+      </section>
+
+      <section className="settings-card chotu-settings">
+        <h2><Bot size={18} /> {t(lang, 'settings.chotuTitle')}</h2>
+        <p className="small muted">{t(lang, 'settings.chotuHint')}</p>
+        <div className="setting-row">
+          <div className="setting-row__text">
+            <strong>{t(lang, 'settings.chotuEnable')}</strong>
+            <span className="small muted">{t(lang, 'settings.chotuEnableHint')}</span>
+          </div>
+          <button
+            type="button"
+            className={`btn btn--sm ${settings.chotuEnabled ? 'btn--primary' : 'btn--secondary'}`}
+            onClick={toggleChotu}
+            role="switch"
+            aria-checked={Boolean(settings.chotuEnabled)}
+          >
+            {settings.chotuEnabled ? t(lang, 'settings.on') : t(lang, 'settings.off')}
+          </button>
+        </div>
+        {settings.chotuEnabled ? (
+          <>
+            <label className="field-label" htmlFor="chotu-endpoint">{t(lang, 'settings.chotuEndpoint')}</label>
+            <input
+              id="chotu-endpoint"
+              className="plain-input"
+              value={chotuEndpointDraft}
+              onChange={(event) => setChotuEndpointDraft(event.target.value)}
+              placeholder={DEFAULT_CHOTU_ENDPOINT}
+              autoComplete="off"
+            />
+            <div className="chotu-settings__row">
+              <button type="button" className="btn btn--secondary btn--sm" onClick={saveChotuEndpoint}>{t(lang, 'common.save')}</button>
+              <button type="button" className="btn btn--secondary btn--sm" onClick={checkChotu} disabled={chotuStatus?.state === 'checking'}>
+                <RefreshCw size={15} /> {t(lang, 'chotu.check')}
+              </button>
+              <button type="button" className="btn btn--primary btn--sm" onClick={() => navigate('/chotu')}>{t(lang, 'chotu.open')}</button>
+            </div>
+            {chotuStatus?.state === 'ok' ? <p className="small chotu-settings__ok">{t(lang, 'chotu.connected')}</p> : null}
+            {chotuStatus?.state === 'offline' ? <p className="small chotu-settings__error">{t(lang, 'chotu.offline')} · {chotuStatus.error}</p> : null}
+            <div className="setting-row">
+              <div className="setting-row__text">
+                <strong>{t(lang, 'settings.chotuWake')}</strong>
+                <span className="small muted">{t(lang, 'settings.chotuWakeHint')}</span>
+              </div>
+              <button
+                type="button"
+                className={`btn btn--sm ${settings.chotuWakeEnabled ? 'btn--primary' : 'btn--secondary'}`}
+                onClick={() => { feedback.tap(); updateSettings({ chotuWakeEnabled: !settings.chotuWakeEnabled }); }}
+                role="switch"
+                aria-checked={Boolean(settings.chotuWakeEnabled)}
+              >
+                {settings.chotuWakeEnabled ? t(lang, 'settings.on') : t(lang, 'settings.off')}
+              </button>
+            </div>
+            <div className="setting-row">
+              <div className="setting-row__text">
+                <strong>{t(lang, 'settings.chotuWakeMode')}</strong>
+                <span className="small muted">{t(lang, settings.chotuWakeMode === 'local' ? 'settings.chotuWakeModeLocalHint' : 'settings.chotuWakeModeBrowserHint')}</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn--sm btn--secondary"
+                onClick={() => { feedback.tap(); updateSettings({ chotuWakeMode: settings.chotuWakeMode === 'local' ? 'browser' : 'local' }); }}
+              >
+                {t(lang, settings.chotuWakeMode === 'local' ? 'settings.chotuWakeModeLocal' : 'settings.chotuWakeModeBrowser')}
+              </button>
+            </div>
+            <div className="setting-row">
+              <div className="setting-row__text">
+                <strong>{t(lang, 'settings.chotuVoiceLock')}</strong>
+                <span className="small muted">{t(lang, 'settings.chotuVoiceHint')}</span>
+              </div>
+              <button
+                type="button"
+                className={`btn btn--sm ${settings.chotuVoiceLock ? 'btn--primary' : 'btn--secondary'}`}
+                onClick={() => { feedback.tap(); updateSettings({ chotuVoiceLock: !settings.chotuVoiceLock }); }}
+                role="switch"
+                aria-checked={Boolean(settings.chotuVoiceLock)}
+              >
+                {settings.chotuVoiceLock ? t(lang, 'settings.on') : t(lang, 'settings.off')}
+              </button>
+            </div>
+            <p className="tiny muted">{t(lang, 'settings.chotuPrivacy')}</p>
+          </>
+        ) : null}
       </section>
 
       <section className="settings-card">

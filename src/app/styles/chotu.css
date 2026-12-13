@@ -1,0 +1,166 @@
+/* Phase 12 — local Chotu assistant */
+.chotu-home-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chotu-home-card__icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-md);
+  background: var(--tint-green);
+  color: var(--green-700);
+}
+.chotu-home-card__text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.chotu-heading { display: flex; align-items: center; gap: var(--space-3); flex: 1; }
+.chotu-avatar {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--tint-green);
+  color: var(--green-700);
+}
+.chotu-status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.chotu-status p { margin: 2px 0 0; word-break: break-all; }
+.chotu-status__dot { width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--red-700); flex: 0 0 auto; }
+.chotu-status.is-ok .chotu-status__dot { background: var(--green-700); }
+.chotu-status.is-ok { border-color: var(--green-200, #b9d8c4); }
+.chotu-wake-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--space-3);
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--tint-green);
+  color: var(--green-700);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+.chotu-wake-unsupported { margin: 0 0 var(--space-3); }
+.chotu-voice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.chotu-voice-row strong { display: flex; align-items: center; gap: 5px; }
+.chotu-voice-row p { margin: 2px 0 0; }
+.chotu-voice-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
+.chotu-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 240px;
+  max-height: 44dvh;
+  overflow-y: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunk, #faf6ef);
+}
+.chotu-bubble { display: flex; align-items: flex-start; gap: 8px; max-width: 88%; }
+.chotu-bubble p { margin: 0; padding: 10px 13px; border-radius: 16px; line-height: 1.45; }
+.chotu-bubble svg { flex: 0 0 auto; margin-top: 10px; }
+.chotu-bubble--assistant { align-self: flex-start; color: var(--ink, #2b2118); }
+.chotu-bubble--assistant p { background: #fff; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.chotu-bubble--user { align-self: flex-end; }
+.chotu-bubble--user p { background: var(--green-700); color: #fff; border-bottom-right-radius: 4px; }
+.chotu-bubble.is-thinking { opacity: 0.8; }
+.chotu-bubble .tiny { display: block; margin: 3px 0 0 4px; }
+.chotu-bubble .spin { animation: chotu-spin 0.9s linear infinite; }
+@keyframes chotu-spin { to { transform: rotate(360deg); } }
+.chotu-pending {
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  border: 2px solid var(--saffron-300, #ecc77f);
+  border-radius: var(--radius-md);
+  background: var(--tint-saffron);
+}
+.chotu-pending h2 { margin: 0 0 var(--space-2); font-size: var(--text-lg); }
+.chotu-pending ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.chotu-pending li { display: flex; align-items: center; gap: var(--space-2); padding: 7px 0; border-bottom: 1px solid rgba(0, 0, 0, 0.07); }
+.chotu-pending li span:first-child { flex: 1; }
+.chotu-kind { padding: 2px 7px; border-radius: var(--radius-pill); font-size: var(--text-xs); background: rgba(0, 0, 0, 0.06); }
+.chotu-kind--credit { color: var(--red-700); }
+.chotu-kind--payment { color: var(--green-700); }
+.chotu-pending__actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
+.chotu-compose { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+.chotu-compose .plain-input { flex: 1; }
+.chotu-mic-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.chotu-mic-row strong { display: block; }
+.chotu-mic-row p { margin: 2px 0 0; }
+.chotu-mic {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 50%;
+  background: var(--saffron-600, #d97706);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(217, 119, 6, 0.22);
+}
+.chotu-mic.is-recording { background: var(--red-700); animation: chotu-pulse 1.2s ease-in-out infinite; }
+.chotu-mic:disabled { opacity: 0.55; cursor: wait; }
+@keyframes chotu-pulse { 50% { transform: scale(1.06); box-shadow: 0 0 0 9px rgba(180, 35, 35, 0.12); } }
+.chotu-privacy { display: flex; align-items: center; gap: 5px; margin: var(--space-3) 0 0; }
+.chotu-help {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.chotu-help code { padding: 6px 9px; border-radius: 6px; background: var(--surface-sunk, #f4eee5); font-size: var(--text-xs); overflow-x: auto; }
+.chotu-help p { margin: 0; }
+.chotu-settings__row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.chotu-settings__ok { margin: 0; color: var(--green-700); }
+.chotu-settings__error { margin: 0; color: var(--red-700); }
+@media (max-width: 480px) {
+  .chotu-voice-row { align-items: flex-start; flex-direction: column; }
+  .chotu-voice-actions { justify-content: flex-start; }
+}

@@ -17,7 +17,8 @@ answers *what we are building, for whom, and how we will judge it*.
 | [board.md](board.md) | The 15 phases as issues, with Phase 1's checklist. |
 | [15-everyday-power.md](15-everyday-power.md) | Everyday power features. |
 | [16-offline-data-safety.md](16-offline-data-safety.md) | PWA, backups, storage failure handling and PIN-on-launch. |
-| [17-credit-intelligence.md](17-credit-intelligence.md) | Phase 13: reliability score, safe credit check, settlements, forecast, Learn Your Shop — same rules in JS and the Python backend. |
+| [17-chotu-local.md](17-chotu-local.md) | Optional local Chotu assistant, Gnani speech, ECAPA voice lock and “Hey Chotu”. |
+| [18-credit-intelligence.md](18-credit-intelligence.md) | Phase 13: reliability score, safe credit check, settlements, forecast, Learn Your Shop — same rules in JS and the Python backend. |
 
 ## Phase 1 status
 
@@ -67,16 +68,18 @@ Phase 3; the prototype is the reference, not `src/`.
 | 9 — Trust layer: receipts, disputes, staff mode, speaker enrollment | [14-trust-layer.md](14-trust-layer.md), `src/app/screens/DisputesInbox.jsx` | done (receipts queued locally; real WhatsApp/SMS send needs a backend relay) |
 | 10 — Everyday power: statements, bahi import, supplier khata, bulk review | [15-everyday-power.md](15-everyday-power.md), `src/app/screens/Statement.jsx` | done |
 | 11 — Offline-first & data safety | [16-offline-data-safety.md](16-offline-data-safety.md), `src/app/lib/backup.js`, `src/app/lib/storage.js` | implemented; manual airplane-mode sign-off remains |
-| 13 — Credit intelligence | [17-credit-intelligence.md](17-credit-intelligence.md), `src/app/lib/credit.js`, `backend/` | done; JS↔Python parity checked, native-speaker check of settlement wording remains |
+| 12 — Chotu local companion | [17-chotu-local.md](17-chotu-local.md), `services/chotu/`, `src/app/screens/Chotu.jsx` | implemented; wake phrase uses the browser speech service while the app is open |
+| 13 — Credit intelligence | [18-credit-intelligence.md](18-credit-intelligence.md), `src/app/lib/credit.js`, `backend/` | done; JS↔Python parity checked, native-speaker check of settlement wording remains |
 
-`npm test` covers all layers (161 tests); `npm run build` emits the app shell plus the
+`npm test` covers all layers; `npm run build` emits the app shell plus the
 developer ledger inspector.
 
 ## What this prototype is, honestly
 
 - React + Vite, all client-side, ledger in IndexedDB (with an encrypted local snapshot when PIN is enabled). No server, no accounts, no sync.
-- STT/TTS are the browser's Web Speech API. Gnani is **not** connected; `VITE_GNANI_API_KEY`
-  only flips a status string in `src/lib/speech.js`.
+- The core voice loop uses the browser's Web Speech API. An optional local Chotu companion can
+  use Gnani STT/TTS and local SpeechBrain voice verification; see
+  [17-chotu-local.md](17-chotu-local.md). Keys remain in ignored local storage.
 - Parsing is deterministic (`src/nlu/parse.js`) with an optional strict LLM cross-check, not open-ended generation.
 - So Phase 1's spec describes the *target* product; gaps against today's code are marked
   **GAP** so we don't claim behaviour we haven't built.

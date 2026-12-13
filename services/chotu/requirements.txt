@@ -1,0 +1,17 @@
+fastapi>=0.115,<1
+uvicorn[standard]>=0.34,<1
+python-multipart>=0.0.20,<1
+python-dotenv>=1.0,<2
+pydantic>=2.10,<3
+requests>=2.32,<3
+openai>=1.60,<2
+numpy>=2.0,<3
+scipy>=1.14,<2
+soundfile>=0.13,<1
+torch>=2.6,<3
+torchaudio>=2.6,<3
+speechbrain>=1.0.3,<2
+# Optional offline "Hey Chotu" wake word (services/chotu/wakeword.py).
+# Only needed for local wake mode; the browser wake phrase works without it.
+# openwakeword>=0.6,<1
+# onnxruntime>=1.17,<2

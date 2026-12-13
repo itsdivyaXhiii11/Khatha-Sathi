@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../design/tokens.css';
 import './styles.css';
+import './styles/chotu.css';
 import { AppProvider } from './store.jsx';
 import App from './App.jsx';
 
