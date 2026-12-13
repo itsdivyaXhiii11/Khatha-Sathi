@@ -26,6 +26,7 @@ import DisputesInbox from './screens/DisputesInbox.jsx';
 import SettingsScreen from './screens/Settings.jsx';
 import Chotu from './screens/Chotu.jsx';
 import ChotuWake from './components/ChotuWake.jsx';
+import ChotuWakeMode from './components/ChotuWakeMode.jsx';
 import LockScreen from './screens/LockScreen.jsx';
 import VoiceOverlay from './components/VoiceOverlay.jsx';
 import { logMetric, modeFor } from './lib/metrics.js';
@@ -106,6 +107,12 @@ export default function App() {
   const clarifyCtxRef = useRef(null);
   const warmedRef = useRef(new Set());
   const recRef = useRef(null);
+  const [wakeUi, setWakeUi] = useState(null);
+  const wakeRecRef = useRef(null);
+  const wakeTimerRef = useRef(null);
+  const wakeAwaitRef = useRef(false);
+  const wakeSubmittedRef = useRef(false);
+  const wakeSawFlowRef = useRef(false);
   const sessionRef = useRef(0);
 
   // Phase 14.1 — taps, asks and reply latency.
@@ -969,6 +976,81 @@ export default function App() {
     }
   };
 
+  /* ---- Phase 3: Hey Chotu Wake Mode ----
+     Wake phrase (browser or local model) lights the page; the command that
+     follows goes through handleVoiceText — the one pipeline for entries,
+     balance, analytics and clarifications. */
+  const closeWakeMode = useCallback(() => {
+    clearTimeout(wakeTimerRef.current);
+    wakeTimerRef.current = null;
+    try { wakeRecRef.current?.abort(); } catch { /* ignore */ }
+    wakeRecRef.current = null;
+    wakeAwaitRef.current = false;
+    wakeSubmittedRef.current = false;
+    wakeSawFlowRef.current = false;
+    setWakeUi(null);
+  }, []);
+
+  const submitWakeText = useCallback((text) => {
+    const value = String(text || '').trim();
+    if (!value || wakeSubmittedRef.current) return;
+    wakeSubmittedRef.current = true;
+    clearTimeout(wakeTimerRef.current);
+    try { wakeRecRef.current?.abort(); } catch { /* ignore */ }
+    wakeRecRef.current = null;
+    wakeAwaitRef.current = true;
+    wakeSawFlowRef.current = false;
+    wakeTimerRef.current = setTimeout(() => closeWakeMode(), 30000);
+    setWakeUi((s) => (s ? { stage: 'active', interim: value } : s));
+    handleVoiceText(value, lang).catch(() => {});
+  }, [lang]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const startWakeCommand = useCallback(() => {
+    clearTimeout(wakeTimerRef.current);
+    wakeTimerRef.current = setTimeout(() => closeWakeMode(), 9000);
+    if (!speechRecognitionSupport()) return;
+    const hotwords = [];
+    for (const customer of customers) {
+      if (customer.name) hotwords.push(customer.name);
+      for (const alias of customer.aliases || []) if (alias) hotwords.push(alias);
+    }
+    let errored = false;
+    const recognizer = createRecognizer({
+      lang,
+      hotwords,
+      onInterim: (text) => setWakeUi((s) => (s && s.stage === 'listening' ? { ...s, interim: text } : s)),
+      onError: () => { errored = true; },
+      onEnd: (finalText) => {
+        if (errored) { closeWakeMode(); return; }
+        if (finalText && !wakeSubmittedRef.current) submitWakeText(finalText);
+        else if (!wakeSubmittedRef.current) closeWakeMode();
+      }
+    });
+    if (!recognizer) { closeWakeMode(); return; }
+    wakeRecRef.current = recognizer;
+    recognizer.start();
+  }, [lang, customers, submitWakeText, closeWakeMode]);
+
+  const openWakeMode = useCallback(() => {
+    setWakeUi((s) => {
+      if (s) return s;
+      wakeSubmittedRef.current = false;
+      return { stage: 'listening', interim: '' };
+    });
+    feedback.success();
+    // start after state lands; the recognizer callbacks guard on wakeUi anyway
+    setTimeout(() => startWakeCommand(), 30);
+  }, [startWakeCommand]);
+
+  // Sleep back to the page underneath once the command flow finishes.
+  // wakeSawFlow guards the gap while the command is still being parsed.
+  useEffect(() => {
+    if (flow.mode !== 'idle') wakeSawFlowRef.current = true;
+    if (!wakeAwaitRef.current || !wakeSawFlowRef.current || flow.mode !== 'idle') return undefined;
+    const timer = setTimeout(() => closeWakeMode(), 700);
+    return () => clearTimeout(timer);
+  }, [flow.mode, wakeUi, closeWakeMode]);
+
   const startVoice = (languageOverride, { keepContext = false } = {}) => {
     const language = languageOverride || lang;
     sessionRef.current += 1;
@@ -1180,8 +1262,17 @@ export default function App() {
         {route.name === 'chotu' ? <Chotu lang={lang} /> : null}
       </main>
 
-      <ChotuWake />
+      <ChotuWake onWake={openWakeMode} />
       {app.demo ? <DemoPanel onMishear={simulateMishear} /> : null}
+      {wakeUi ? (
+        <ChotuWakeMode
+          lang={lang}
+          stage={wakeUi.stage}
+          interim={wakeUi.interim}
+          onClose={closeWakeMode}
+          onSubmitText={submitWakeText}
+        />
+      ) : null}
       <BottomNav active={route.name} lang={lang} onMic={() => startVoice()} />
 
       {flow.mode === 'review' ? (

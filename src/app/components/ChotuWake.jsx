@@ -6,7 +6,7 @@ import { createWakePhraseListener, createLocalWakeWordListener } from '../lib/wa
 import { chotuWakeDetect } from '../lib/chotu.js';
 
 /** App-wide "Hey Chotu" listener. Active only when the shopkeeper enables it. */
-export default function ChotuWake() {
+export default function ChotuWake({ onWake } = {}) {
   const { settings, notify } = useApp();
   const route = useRoute();
   const warnedRef = useRef(false);
@@ -24,8 +24,9 @@ export default function ChotuWake() {
   useEffect(() => {
     if (!enabled) return undefined;
     const localMode = settings.chotuWakeMode === 'local';
-    const onWake = () => {
+    const handleWake = () => {
       try { window.sessionStorage.setItem('ks-chotu-wake', '1'); } catch { /* private mode */ }
+      if (onWake) { onWake(); return; }
       notify(t(settings.language, 'chotu.wakeHeard'), 'ok');
       navigate('/chotu');
     };
@@ -37,11 +38,11 @@ export default function ChotuWake() {
       }
     };
     const listener = localMode
-      ? createLocalWakeWordListener({ settings, detect: chotuWakeDetect, onWake, onError })
-      : createWakePhraseListener({ language: settings.language, onWake, onError });
+      ? createLocalWakeWordListener({ settings, detect: chotuWakeDetect, onWake: handleWake, onError })
+      : createWakePhraseListener({ language: settings.language, onWake: handleWake, onError });
     listener.start();
     return () => listener.stop();
-  }, [enabled, settings.language, settings.chotuWakeEnabled, settings.chotuWakeMode, settings.chotuEnabled, notify]);
+  }, [enabled, settings.language, settings.chotuWakeEnabled, settings.chotuWakeMode, settings.chotuEnabled, notify, onWake]);
 
   return null;
 }

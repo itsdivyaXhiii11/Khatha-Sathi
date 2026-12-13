@@ -2545,3 +2545,58 @@ button, a, input, select, textarea { touch-action: manipulation; }
 .analytics-table { width: 100%; border-collapse: collapse; }
 .analytics-table td { padding: 6px 0; border-bottom: 1px solid var(--line, #e6dccf); text-align: left; }
 .analytics-table td:last-child { text-align: right; }
+
+/* Phase 3 — Hey Chotu Wake Mode: warm glow over the preserved screen */
+.wake-mode {
+  position: fixed; inset: 0; z-index: 55;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: calc(18px + env(safe-area-inset-top)) var(--space-5) calc(22px + env(safe-area-inset-bottom));
+  color: #FFF7E8;
+  background: radial-gradient(120% 90% at 50% 38%, rgba(217, 119, 6, 0.34), rgba(23, 35, 30, 0.55) 62%, rgba(18, 27, 23, 0.78));
+  backdrop-filter: blur(3px);
+  animation: wake-in 420ms ease-out;
+}
+@keyframes wake-in { from { opacity: 0; } to { opacity: 1; } }
+.wake-mode__glow {
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(55% 42% at 50% 42%, rgba(245, 178, 77, 0.5), transparent 70%);
+}
+.wake-mode__close { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: 14px; z-index: 2; color: #FFF7E8; background: rgba(255,247,232,0.12); }
+.wake-mode__center { position: relative; display: flex; flex-direction: column; align-items: center; gap: 18px; margin-top: 12vh; text-align: center; }
+.wake-orb { position: relative; width: 168px; height: 168px; display: grid; place-items: center; }
+.wake-orb__core {
+  width: 104px; height: 104px; border-radius: 50%; display: grid; place-items: center; color: #FFF7E8;
+  background: radial-gradient(circle at 35% 30%, #F5B24D, #D97706 68%, #B45309);
+  box-shadow: 0 0 44px rgba(245, 178, 77, 0.75), inset 0 2px 10px rgba(255,255,255,0.35);
+  animation: wake-breathe 2.6s ease-in-out infinite;
+}
+@keyframes wake-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+.wake-orb__ring {
+  position: absolute; inset: 0; border-radius: 50%;
+  border: 1.5px solid rgba(245, 178, 77, 0.55);
+  opacity: 0;
+}
+.wake-mode--listening .wake-orb__ring { animation: wake-ring 2.4s ease-out infinite; }
+.wake-mode--listening .wake-orb__ring--2 { animation-delay: 0.8s; }
+.wake-mode--listening .wake-orb__ring--3 { animation-delay: 1.6s; }
+@keyframes wake-ring { 0% { transform: scale(0.62); opacity: 0.9; } 100% { transform: scale(1.25); opacity: 0; } }
+.wake-mode__status { font-size: 20px; font-weight: 600; letter-spacing: 0.02em; text-shadow: 0 1px 12px rgba(0,0,0,0.4); }
+.wake-mode__chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 480px; }
+.wake-mode__chip { background: rgba(255,247,232,0.14); color: #FFF7E8; border-color: rgba(255,247,232,0.35); backdrop-filter: blur(6px); }
+.wake-mode__chip:disabled { opacity: 0.45; }
+.wake-mode__caption {
+  position: relative; width: min(560px, 100%);
+  background: rgba(18, 27, 23, 0.55); border: 1px solid rgba(255,247,232,0.22);
+  border-radius: var(--radius-lg, 18px); padding: 14px 16px; backdrop-filter: blur(10px);
+}
+.wake-mode__transcript { font-size: clamp(19px, 2.6vw, 24px); line-height: 1.35; min-height: 1.35em; margin-bottom: 10px; }
+.wake-mode__type { display: flex; gap: 8px; align-items: center; }
+.wake-mode__type input {
+  flex: 1; font: inherit; font-size: 16px; color: #FFF7E8;
+  background: rgba(255,247,232,0.1); border: 1px solid rgba(255,247,232,0.3); border-radius: 999px;
+  padding: 10px 16px; outline: none;
+}
+.wake-mode__type input::placeholder { color: rgba(255,247,232,0.65); }
+@media (prefers-reduced-motion: reduce) {
+  .wake-mode, .wake-orb__core, .wake-mode--listening .wake-orb__ring { animation: none; }
+}
