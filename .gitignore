@@ -8,11 +8,6 @@ dist
 testset/recordings/*
 !testset/recordings/.gitkeep
 
-# interview evidence (photos, notes) stays local until anonymised
-interviews/*.jpg
-interviews/*.m4a
-interviews/*.wav
-
 # internal screenshots of the design prototype
 design/.shots/
 

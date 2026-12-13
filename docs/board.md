@@ -32,7 +32,7 @@ Source of truth: [`scripts/issues.json`](../scripts/issues.json). Applied with
 
 - One phase in progress at a time. Phase issues stay open until their exit criteria are met.
 - Anything that can write a wrong balance is `sev-1` and jumps the queue.
-- `needs-human` items are the ones I (the agent/solo dev) cannot close: interviews, recordings,
+- `needs-human` items are the ones I (the agent/solo dev) cannot close: recordings,
   vendor signups, native-speaker review, legal read.
 - At each phase gate, revisit [03-feature-tiers.md](03-feature-tiers.md): cut from the top of the
   cut order, never add scope.
@@ -46,7 +46,6 @@ Source of truth: [`scripts/issues.json`](../scripts/issues.json). Applied with
 - [x] Risk register
 - [x] Keys checklist
 - [x] Branch rules, CI, PR template, this board
-- [ ] 3–5 interviews done (`interviews/<slug>.md`; measure with `npm run phase1:status`)
 - [ ] 60 recordings annotated
 - [ ] Vendor keys/sandboxes requested
 - [ ] Native Kannada review

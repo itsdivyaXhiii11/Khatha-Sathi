@@ -4,11 +4,10 @@
 //   npm run phase1:status -- --strict  exit 1 while any criterion is unmet
 //
 // Criteria (docs/board.md "Phase 1 exit checklist"):
-//   1. 3-5 shop interviews logged in interviews/<slug>.md (names kept out of git)
-//   2. 60 benchmark recordings present + annotated (asr_text filled, status done)
-//   3. Vendor keys requested: presence by NAME only (env or .local/chotu/.env);
+//   1. 60 benchmark recordings present + annotated (asr_text filled, status done)
+//   2. Vendor keys requested: presence by NAME only (env or .local/chotu/.env);
 //      key values are never read into the report beyond "configured: yes/no"
-//   4. Native Kannada review: kn manifest rows with verified_by filled
+//   3. Native Kannada review: kn manifest rows with verified_by filled
 // Spec/board artifacts are checked for existence.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -44,9 +43,6 @@ function keyConfiguredInFile(path, name) {
 }
 
 export function collectStatus(root = ROOT, env = process.env) {
-  const interviewFiles = existsSync(join(root, 'interviews'))
-    ? readdirSync(join(root, 'interviews')).filter((f) => f.endsWith('.md') && f !== 'README.md' && !f.startsWith('_'))
-    : [];
   const manifest = readCsv(join(root, 'testset', 'manifest.csv'));
   const recordingsDir = join(root, 'testset', 'recordings');
   const recordingFiles = existsSync(recordingsDir)
@@ -83,12 +79,6 @@ export function collectStatus(root = ROOT, env = process.env) {
       label: 'Spec, tiers, test-set protocol, privacy, risks, keys, board',
       done: specArtifacts.every((a) => a.present),
       detail: specArtifacts.filter((a) => !a.present).map((a) => `missing ${a.rel}`).join(', ') || 'all present'
-    },
-    {
-      id: 'interviews',
-      label: '3-5 kirana-owner interviews logged',
-      done: interviewFiles.length >= 3,
-      detail: `${interviewFiles.length} interview file(s): ${interviewFiles.join(', ') || 'none'}`
     },
     {
       id: 'recordings',

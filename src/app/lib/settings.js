@@ -17,6 +17,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   pilotStartedAt: null,
   paperCounts: {},
   hotWords: [],
+  // Backend mirror sync (optional): PWA stays source of truth, server mirrors.
+  syncUrl: '',        // e.g. http://localhost:8000 — empty = local-only
+  syncShopId: '',     // blank = this ledger's shop id
+  autoSync: false,    // sync on launch / when back online
+  lastSyncAt: 0,      // epoch ms of last successful sync
   // Phase 13 — Learn Your Shop: [{ heard, meant, kind, targetId }] transcript fixes,
   // applied before parsing. Shop preferences, like hotWords.
   learnedCorrections: [],

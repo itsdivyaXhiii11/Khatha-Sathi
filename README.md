@@ -67,7 +67,7 @@ in `src/main.jsx` were written for this submission.
 - Without a Gnani relay/key, speech uses the browser Web Speech API (best in Chrome/Edge); typed commands work everywhere.
 - Real Gnani STT/TTS needs `GNANI_API_KEY` in the relay environment and `VITE_GNANI_RELAY_URL` in the app. Keys are never committed.
 - Noise round 1 audio evidence is pending; the committed baseline is parser-only (see `docs/13-voice-loop.md`).
-- Data lives in the browser (localStorage/IDB); the Phase 13 Python backend in `backend/` is optional and not yet wired for multi-device sync into the PWA.
+- Data lives in the browser (localStorage/IDB) first. The Python backend in `backend/` is an optional mirror: set its address in Settings → Backend sync for fast-forward-only sync (diverged copies are refused, never overwritten — see [`docs/19-sync-and-receipts.md`](docs/19-sync-and-receipts.md)). Supplier khata is not synced yet; WhatsApp/SMS receipt sending needs provider keys on the relay (`WHATSAPP_TOKEN`/`WHATSAPP_PHONE_ID`).
 - Number words are covered up to crores in Hindi/Hinglish, English and Kannada (script + roman, including fused 21-99 compounds and ಅರ್ಧ/ಕಾಲು/ಮುಕ್ಕಾಲು fractions).
 - An LLM draft cross-check is optional: set `LLM_API_KEY`/`LLM_MODEL` on `npm run llm:relay` and enable it in Settings. The deterministic parser always decides the amount.
 - Customer receipts queue locally by default; real WhatsApp/SMS delivery is optional via the same relay (`WHATSAPP_TOKEN`/`WHATSAPP_PHONE_ID` or `SMS_API_KEY`/`SMS_BASE_URL`, endpoint set in Settings).

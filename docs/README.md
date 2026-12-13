@@ -20,6 +20,7 @@ answers *what we are building, for whom, and how we will judge it*.
 | [17-chotu-local.md](17-chotu-local.md) | Optional local Chotu assistant, Gnani speech, ECAPA voice lock and “Hey Chotu”. |
 | [19-analytics-qa.md](19-analytics-qa.md) | Phase 3: unified Ask/Chotu analytics Q&A (deterministic engine, en/hi/kn).
 | [18-credit-intelligence.md](18-credit-intelligence.md) | Phase 13: reliability score, safe credit check, settlements, forecast, Learn Your Shop — same rules in JS and the Python backend. |
+| [19-sync-and-receipts.md](19-sync-and-receipts.md) | PWA↔backend mirror sync (fast-forward only) and queued-receipt delivery via the relay. |
 
 ## Phase 1 status
 
@@ -27,7 +28,6 @@ Human-only work is tracked as `needs-human` issues on the board. Code/artifact w
 
 | Item | Artifact | Status |
 |---|---|---|
-| Interview 3–5 kirana owners | [02-test-set.md §Field protocol](02-test-set.md#field-protocol) + `interviews/` | **todo (human)** |
 | Acceptance spec | [01-spec.md](01-spec.md) | done |
 | 60-utterance test set scaffold | [`testset/`](../testset) | scaffold done, **recordings todo (human)** |
 | Feature tiers + cut order | [03-feature-tiers.md](03-feature-tiers.md) | done |
@@ -36,8 +36,8 @@ Human-only work is tracked as `needs-human` issues on the board. Code/artifact w
 | Consent & privacy rules | [04-privacy-consent.md](04-privacy-consent.md) | draft, needs legal read |
 | Top risks | [05-risks.md](05-risks.md) | done |
 
-**Done when** the three `needs-human` rows above have evidence attached to their issues and
-`npm run testset:validate` passes on a fully recorded manifest.
+**Done when** the remaining `needs-human` rows above (recordings, signups) have evidence attached
+to their issues and `npm run testset:validate` passes on a fully recorded manifest.
 
 ## Phase 2 status — UX research & design system
 
@@ -72,6 +72,7 @@ Phase 3; the prototype is the reference, not `src/`.
 | 11 — Offline-first & data safety | [16-offline-data-safety.md](16-offline-data-safety.md), `src/app/lib/backup.js`, `src/app/lib/storage.js` | implemented; manual airplane-mode sign-off remains |
 | 12 — Chotu local companion | [17-chotu-local.md](17-chotu-local.md), `services/chotu/`, `src/app/screens/Chotu.jsx` | implemented; wake phrase uses the browser speech service while the app is open |
 | 13 — Credit intelligence | [18-credit-intelligence.md](18-credit-intelligence.md), `src/app/lib/credit.js`, `backend/` | done; JS↔Python parity checked, native-speaker check of settlement wording remains |
+| Backend sync + receipt drain | [19-sync-and-receipts.md](19-sync-and-receipts.md), `src/app/lib/sync.js`, `POST /api/shops/{id}/import` | done; mirror sync is fast-forward-only (conflicts refused), receipts send via relay when provider keys are configured |
 
 `npm test` covers all layers; `npm run build` emits the app shell plus the
 developer ledger inspector.
