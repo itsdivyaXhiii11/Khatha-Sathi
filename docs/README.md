@@ -18,6 +18,7 @@ answers *what we are building, for whom, and how we will judge it*.
 | [15-everyday-power.md](15-everyday-power.md) | Everyday power features. |
 | [16-offline-data-safety.md](16-offline-data-safety.md) | PWA, backups, storage failure handling and PIN-on-launch. |
 | [17-chotu-local.md](17-chotu-local.md) | Optional local Chotu assistant, Gnani speech, ECAPA voice lock and “Hey Chotu”. |
+| [19-analytics-qa.md](19-analytics-qa.md) | Phase 3: unified Ask/Chotu analytics Q&A (deterministic engine, en/hi/kn).
 | [18-credit-intelligence.md](18-credit-intelligence.md) | Phase 13: reliability score, safe credit check, settlements, forecast, Learn Your Shop — same rules in JS and the Python backend. |
 
 ## Phase 1 status

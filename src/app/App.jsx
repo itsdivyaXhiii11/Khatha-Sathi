@@ -33,6 +33,9 @@ import { onSpeechStart } from './lib/voice/tts.js';
 import DemoPanel from './components/DemoPanel.jsx';
 import ConfirmSheet from './components/ConfirmSheet.jsx';
 import BalanceSheet from './components/BalanceSheet.jsx';
+import AnalyticsAnswer, { analyticsSentence } from './components/AnalyticsAnswer.jsx';
+import Sheet from './components/Sheet.jsx';
+import { detectAnalyticsQuestion, answerAnalyticsQuestion } from './lib/analyticsQa.js';
 import ReadbackBar from './components/ReadbackBar.jsx';
 import PinGate from './components/PinGate.jsx';
 import BottomNav from './components/BottomNav.jsx';
@@ -177,6 +180,14 @@ export default function App() {
     setFlow({ mode: 'balance', customerId: customer.id, name: customer.name });
     feedback.success();
     speakText(sentence, language).catch(() => {});
+  };
+
+  const openAnalytics = (question, language) => {
+    const result = answerAnalyticsQuestion(question, { events: app.events, customers, now: Date.now() });
+    clarifyCtxRef.current = null;
+    setFlow({ mode: 'analytics', result, language });
+    feedback.success();
+    speakText(analyticsSentence(language, result), language).catch(() => {});
   };
 
   const showBalanceCustomer = (parsed, language) => {
@@ -766,6 +777,33 @@ export default function App() {
       }
     }
 
+    // Phase 3 — analytics Q&A: same deterministic engine as the Ask screen,
+    // so voice and typed questions return identical numbers.
+    const activeFlow = flowRef.current;
+    const inClarify = activeFlow.mode === 'voice' && activeFlow.state === 'clarify';
+    if (!inClarify) {
+      const analyticsQ = detectAnalyticsQuestion(value, { customers });
+      if (analyticsQ?.id === 'customerHistory') {
+        const customer = customers.find((c) => c.id === analyticsQ.customerId);
+        if (customer) {
+          clarifyCtxRef.current = null;
+          setFlow(IDLE);
+          navigate(`/customers/${encodeURIComponent(customer.id)}`);
+          speakText(t(language, 'analytics.spoken.customerHistory', { name: customer.name, amount: rupees(Math.abs(customer.balance || 0)) }), language).catch(() => {});
+          return;
+        }
+      } else if (analyticsQ?.id === 'unsupported') {
+        const message = t(language, 'analytics.unsupported');
+        setFlow({ mode: 'voice', state: 'error', transcript: value, error: message });
+        feedback.error();
+        speakText(message, language).catch(() => {});
+        return;
+      } else if (analyticsQ) {
+        openAnalytics(analyticsQ, language);
+        return;
+      }
+    }
+
     try {
       const parsed = await parseEntry(value, {
         customers: customers.map((c) => ({ id: c.id, name: c.name, aliases: c.aliases })),
@@ -1131,7 +1169,7 @@ export default function App() {
             onManual={openManual}
           />
         ) : null}
-        {route.name === 'ask' ? <Ask lang={lang} /> : null}
+        {route.name === 'ask' ? <Ask lang={lang} onVoice={() => startVoice()} /> : null}
         {route.name === 'reports' ? <Reports lang={lang} /> : null}
         {route.name === 'audit' ? <AuditTrail param={route.param} lang={lang} /> : null}
         {route.name === 'disputes' ? <DisputesInbox lang={lang} /> : null}
@@ -1196,6 +1234,12 @@ export default function App() {
             navigate(`/customers/${encodeURIComponent(customer.id)}`);
           }}
         />
+      ) : null}
+
+      {flow.mode === 'analytics' ? (
+        <Sheet onClose={closeFlow} labelledBy="analytics-title">
+          <AnalyticsAnswer lang={flow.language || lang} result={flow.result} />
+        </Sheet>
       ) : null}
 
       {pinGate ? (
