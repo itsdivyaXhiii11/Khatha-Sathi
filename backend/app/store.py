@@ -74,12 +74,17 @@ def get_customer(conn: sqlite3.Connection, shop_id: str, customer_id: str) -> di
     return dict(row)
 
 
-def list_customers(conn: sqlite3.Connection, shop_id: str) -> list[dict]:
+def list_customers(conn: sqlite3.Connection, shop_id: str, include_removed: bool = False) -> list[dict]:
     get_shop(conn, shop_id)
-    rows = conn.execute(
-        "SELECT id, shop_id, name, phone, created_at, archived_at FROM customers "
-        "WHERE shop_id = ? AND archived_at IS NULL ORDER BY name COLLATE NOCASE", (shop_id,)).fetchall()
-    return [dict(r) for r in rows]
+    q = ("SELECT id, shop_id, name, phone, created_at, archived_at FROM customers "
+         "WHERE shop_id = ?")
+    if not include_removed:
+        q += " AND archived_at IS NULL"
+    rows = conn.execute(q + " ORDER BY name COLLATE NOCASE", (shop_id,)).fetchall()
+    aliases: dict[str, list[str]] = {}
+    for r in conn.execute("SELECT customer_id, alias FROM customer_aliases WHERE shop_id = ?", (shop_id,)):
+        aliases.setdefault(r["customer_id"], []).append(r["alias"])
+    return [{**dict(r), "aliases": aliases.get(r["id"], [])} for r in rows]
 
 
 # ---- events ----------------------------------------------------------------
@@ -148,6 +153,77 @@ def append_event(conn: sqlite3.Connection, shop_id: str, type_: str, data: dict,
         conn.execute("ROLLBACK")
         raise
     return ev
+
+
+def import_log(conn: sqlite3.Connection, shop_id: str, shop: dict, customers: list[dict],
+               events: list[dict]) -> dict:
+    """Mirror import from the PWA: fast-forward only.
+
+    The incoming sealed log must extend the server's log (id+hash prefix match).
+    Divergence is refused (DIVERGED) — never silently overwritten — because two
+    writers sealing independently produce two valid but different chains.
+    The hash chain is the integrity gate: events are stored byte-for-byte as
+    received (canonical JSON of data), after verify_chain passes.
+    """
+    if not _SLUG.match(shop_id):
+        raise LedgerError("BAD_ID", "shop id must be 2-64 chars: a-z, 0-9, _ or -")
+    for ev in events:
+        if not isinstance(ev, dict) or not {"seq", "id", "type", "at", "actor", "data", "prev", "hash"} <= set(ev):
+            raise LedgerError("BAD_CHAIN", "imported event is missing sealed fields (seq/id/type/at/actor/data/prev/hash)")
+    verdict = chain.verify_chain(events)
+    if not verdict.get("ok"):
+        raise LedgerError("BAD_CHAIN", f"imported log does not verify: {verdict.get('reason')}")
+    try:
+        existing = load_events(conn, shop_id)
+    except LedgerError:
+        existing = []
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for i, old in enumerate(existing):
+            new = events[i] if i < len(events) else None
+            if new is None or new["id"] != old["id"] or new["hash"] != old["hash"]:
+                raise LedgerError("DIVERGED",
+                                  "server log is not a prefix of the imported log; sync refused (no silent overwrite)")
+        conn.execute(
+            "INSERT INTO shops (id, name, language, created_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET name = excluded.name, language = excluded.language",
+            (shop_id, str(shop.get("name") or "Shop").strip()[:120] or "Shop",
+             shop.get("language") if shop.get("language") in ("kn", "hi", "en") else "hi", now_ms()))
+        from . import learning
+        conn.execute("DELETE FROM customer_aliases WHERE shop_id = ?", (shop_id,))
+        for c in customers:
+            cid = c.get("id")
+            if not cid:
+                continue
+            conn.execute(
+                "INSERT INTO customers (id, shop_id, name, phone, created_at, archived_at) VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET name = excluded.name, phone = excluded.phone, archived_at = excluded.archived_at",
+                (cid, shop_id, str(c.get("name") or cid)[:120], c.get("phone"),
+                 c.get("createdAt") or now_ms(), c.get("removedAt")))
+            for alias in c.get("aliases") or []:
+                norm = learning.core(alias)
+                if norm:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO customer_aliases (shop_id, customer_id, alias, alias_norm, created_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (shop_id, cid, str(alias)[:80], norm, now_ms()))
+        added = 0
+        for ev in events[len(existing):]:
+            amount = ev["data"].get("amount")
+            conn.execute(
+                "INSERT INTO events (shop_id, seq, id, type, at, actor, customer_id, amount_paise, data, prev_hash, hash) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (shop_id, ev["seq"], ev["id"], ev["type"], ev["at"], ev["actor"],
+                 ev["data"].get("customerId"), amount * 100 if amount else None,
+                 chain.canonical_json(ev["data"]), ev["prev"], ev["hash"]))
+            added += 1
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return {"shopId": shop_id, "imported": len(events), "added": added,
+            "head": events[-1]["hash"] if events else None}
 
 
 # ---- settings ---------------------------------------------------------------

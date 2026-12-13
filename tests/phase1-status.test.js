@@ -7,17 +7,14 @@ import { join } from 'node:path';
 
 import { collectStatus, formatStatus } from '../scripts/phase1-status.mjs';
 
-function fixture({ interviews = 0, annotated = 0, knVerified = 0, gnani = false } = {}) {
+function fixture({ annotated = 0, knVerified = 0, gnani = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ks-phase1-'));
-  mkdirSync(join(root, 'interviews'), { recursive: true });
   mkdirSync(join(root, 'testset', 'recordings'), { recursive: true });
   mkdirSync(join(root, 'docs'), { recursive: true });
   for (const f of ['01-spec.md', '02-test-set.md', '03-feature-tiers.md', '04-privacy-consent.md', '05-risks.md', '06-keys-and-access.md', 'board.md']) {
     writeFileSync(join(root, 'docs', f), '# x\n');
   }
   writeFileSync(join(root, 'testset', 'validate.mjs'), '');
-  for (let i = 0; i < interviews; i += 1) writeFileSync(join(root, 'interviews', `shop-${i}.md`), '# notes\n');
-  writeFileSync(join(root, 'interviews', '_template.md'), '# template\n');
   const rows = [];
   for (let i = 0; i < 60; i += 1) {
     const lang = i < 20 ? 'kn' : 'en';
@@ -38,7 +35,6 @@ test('phase1 status: empty fixture reports unmet human criteria without leaking 
   const status = collectStatus(fixture({ gnani: true }), {});
   const byId = Object.fromEntries(status.criteria.map((c) => [c.id, c]));
   assert.equal(byId['spec-artifacts'].done, true);
-  assert.equal(byId.interviews.done, false);
   assert.equal(byId.recordings.done, false);
   assert.equal(byId['native-kn'].done, false);
   assert.equal(status.passed, false);
@@ -47,7 +43,7 @@ test('phase1 status: empty fixture reports unmet human criteria without leaking 
 });
 
 test('phase1 status: complete fixture passes all criteria', () => {
-  const root = fixture({ interviews: 4, annotated: 60, knVerified: 20, gnani: true });
+  const root = fixture({ annotated: 60, knVerified: 20, gnani: true });
   const status = collectStatus(root, { GROQ_API_KEY: 'x' });
   assert.equal(status.passed, true, formatStatus(status));
 });

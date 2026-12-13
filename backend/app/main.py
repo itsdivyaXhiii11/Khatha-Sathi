@@ -22,6 +22,7 @@ DB_PATH = os.environ.get("CHOTU_DB", "chotu.db")
 STATUS = {"NO_SHOP": 404, "NO_CUSTOMER": 404, "TARGET_NOT_FOUND": 404, "NO_OFFER": 404,
           "NO_ALIAS": 404, "NO_CORRECTION": 404,
           "SHOP_EXISTS": 409, "CUSTOMER_EXISTS": 409, "ALREADY_UNDONE": 409, "NOT_OWING": 409,
+          "DIVERGED": 409,
           "BAD_STATE": 409, "OFFER_EXPIRED": 409, "BALANCE_CHANGED": 409, "ALIAS_TAKEN": 409}
 
 
@@ -75,6 +76,12 @@ class TranscriptIn(BaseModel):
     transcript: str = Field(max_length=500)
 
 
+class ImportIn(BaseModel):
+    shop: dict = Field(default_factory=dict)
+    customers: list[dict] = Field(default_factory=list)
+    events: list[dict] = Field(default_factory=list, description="Sealed events from the PWA ledger (seq/id/hash/prev included)")
+
+
 def create_app(db_path: str | None = None) -> FastAPI:
     path = db_path or DB_PATH
     with db.connect(path) as conn:
@@ -126,8 +133,13 @@ def create_app(db_path: str | None = None) -> FastAPI:
         return store.create_customer(conn, shop_id, body.name, body.phone, body.id)
 
     @app.get("/api/shops/{shop_id}/customers")
-    def list_customers(shop_id: str, conn=Conn):
-        return store.list_customers(conn, shop_id)
+    def list_customers(shop_id: str, include_removed: bool = False, conn=Conn):
+        return store.list_customers(conn, shop_id, include_removed=include_removed)
+
+    @app.post("/api/shops/{shop_id}/import")
+    def import_log(shop_id: str, body: ImportIn, conn=Conn):
+        """PWA mirror sync: fast-forward-only import of a verified sealed log."""
+        return store.import_log(conn, shop_id, body.shop, body.customers, body.events)
 
     @app.post("/api/shops/{shop_id}/events", status_code=201)
     def add_event(shop_id: str, body: EventIn, conn=Conn):

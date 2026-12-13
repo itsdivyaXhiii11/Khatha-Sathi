@@ -1,4 +1,6 @@
 import { clearMetrics } from './lib/metrics.js';
+import { verifyChain } from '../ledger/chain.js';
+import { compareLogs, queuedReceipts } from './lib/sync.js';
 import { deliverReceipt } from './lib/receiptDelivery.js';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createLedger, DEFAULT_SHOP, STORAGE_KEY } from '../ledger/api.js';
@@ -268,6 +270,124 @@ export function AppProvider({ children }) {
   const toCSV = useCallback(() => (ledgerRef.current ? ledgerRef.current.toCSV() : ''), []);
 
   /**
+   * Backend mirror sync (optional, off unless syncUrl is set).
+   * The PWA is the writer; the server mirrors the sealed log fast-forward
+   * only. Divergent logs are refused — never silently overwritten.
+   * Pull path: server is strictly ahead -> rebuild local ledger from the
+   * server chain (supplier khata stays local) and reload.
+   * @returns {Promise<{action:string, skipped?:boolean, added?:number, ahead?:number}>}
+   */
+  const syncBackend = useCallback(async (overrides = {}) => {
+    const base = String(overrides.syncUrl ?? settings.syncUrl ?? '').trim().replace(/\/+$/, '');
+    if (!base || demo || !ledgerRef.current) return { action: 'skipped' };
+    const shopId = String(overrides.syncShopId ?? settings.syncShopId ?? '').trim() || ledgerRef.current.shop.id;
+    const getJson = async (path) => {
+      const r = await fetch(`${base}${path}`);
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    };
+    const localEvents = ledgerRef.current.getEvents();
+    const serverEvents = (await getJson(`/api/shops/${encodeURIComponent(shopId)}/events`)) || [];
+    if (serverEvents.length) {
+      const verdict = verifyChain(serverEvents);
+      if (!verdict.ok) throw new Error(`SERVER_CHAIN_BROKEN:${verdict.atSeq}`);
+    }
+    const cmp = compareLogs(localEvents, serverEvents);
+    if (cmp.action === 'conflict') throw new Error('SYNC_CONFLICT');
+    const stampSync = () => setSettings((prev) => ({ ...prev, lastSyncAt: Date.now() }));
+    if (cmp.action === 'equal') {
+      stampSync();
+      return { action: 'equal' };
+    }
+    if (cmp.action === 'push') {
+      const r = await fetch(`${base}/api/shops/${encodeURIComponent(shopId)}/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shop: { name: ledgerRef.current.shop.name, language: ledgerRef.current.shop.language },
+          customers: ledgerRef.current.getCustomers(),
+          events: localEvents
+        })
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error?.code || `HTTP ${r.status}`);
+      stampSync();
+      return { action: 'push', added: data.added ?? cmp.ahead };
+    }
+    // pull: server strictly ahead
+    const serverShop = await getJson(`/api/shops/${encodeURIComponent(shopId)}`);
+    const serverCustomers = (await getJson(`/api/shops/${encodeURIComponent(shopId)}/customers?include_removed=true`)) || [];
+    const currentExtras = ledgerRef.current.getExtras();
+    const currentSuppliers = ledgerRef.current.exportJSON();
+    const restored = createLedger({
+      shop: {
+        id: serverShop?.id || shopId,
+        name: serverShop?.name || ledgerRef.current.shop.name,
+        language: serverShop?.language || ledgerRef.current.shop.language,
+        currency: serverShop?.currency || 'INR',
+        createdAt: serverShop?.created_at || 0
+      },
+      customers: serverCustomers.map((c) => ({
+        id: c.id,
+        name: c.name,
+        phone: c.phone || null,
+        aliases: c.aliases || [],
+        createdAt: c.created_at || 0,
+        ...(c.archived_at ? { removedAt: c.archived_at } : {}),
+        ...(c.archived_at && /^Anonymized /.test(c.name || '') ? { anonymizedAt: c.archived_at } : {})
+      })),
+      events: serverEvents,
+      suppliers: currentSuppliers.suppliers || [],
+      supplierEvents: currentSuppliers.supplierEvents || [],
+      extras: currentExtras
+    });
+    await saveLedgerSnapshot(restored.exportJSON(), { pin: pinRef.current || null });
+    stampSync();
+    setTimeout(() => { try { window.location.reload(); } catch { /* reload is best-effort */ } }, 50);
+    return { action: 'pull', ahead: cmp.ahead };
+  }, [settings.syncUrl, settings.syncShopId, demo]);
+
+  // Auto-sync on launch / reconnect (guarded against loops via last attempt stamp).
+  const lastAutoSyncRef = useRef(0);
+  useEffect(() => {
+    if (!ready || locked || demo || !settings.autoSync || !settings.syncUrl) return;
+    const attempt = () => {
+      const now = Date.now();
+      if (now - lastAutoSyncRef.current < 60_000) return;
+      lastAutoSyncRef.current = now;
+      syncBackend().catch(() => { /* silent: local app keeps working offline */ });
+    };
+    attempt();
+    const onOnline = () => attempt();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [ready, locked, demo, settings.autoSync, settings.syncUrl, syncBackend]);
+
+  /** Drain the queued-receipt backlog through the relay (never throws). */
+  const sendQueuedReceipts = useCallback(async () => {
+    const counts = { sent: 0, failed: 0, skipped: 0 };
+    if (!ledgerRef.current) return counts;
+    const pending = queuedReceipts(ledgerRef.current.getMessages());
+    const byId = new Map(ledgerRef.current.getCustomers().map((c) => [c.id, c]));
+    for (const m of pending) {
+      const customer = byId.get(m.customerId);
+      if (!customer?.phone) { counts.skipped += 1; continue; }
+      const res = await deliverReceipt(settings, { to: customer.phone, body: m.body, channel: m.channel || 'whatsapp' });
+      if (res.skipped) { counts.skipped += 1; continue; }
+      try {
+        ledgerRef.current.append('message', {
+          customerId: m.customerId, channel: m.channel || 'whatsapp', body: m.body,
+          status: res.delivered ? 'sent' : 'failed', source: 'receipt-delivery',
+          ...(res.providerId ? { externalRef: String(res.providerId).slice(0, 80) } : {})
+        });
+      } catch { /* keep draining */ }
+      if (res.delivered) counts.sent += 1; else counts.failed += 1;
+    }
+    return counts;
+  }, [settings]);
+
+  /**
    * Phase 9 — trust layer.
    * Receipts: after a credit, if the owner consented (settings.receiptsEnabled) and the
    * customer has not opted out, record a message event (queued — no backend in this
@@ -521,6 +641,8 @@ export function AppProvider({ children }) {
     removeCustomer,
     anonymizeCustomer,
     restoreCustomer,
+    syncBackend,
+    sendQueuedReceipts,
     verify,
     exportJSON,
     toCSV,

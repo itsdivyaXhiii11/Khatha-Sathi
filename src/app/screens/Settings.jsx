@@ -24,7 +24,7 @@ function download(filename, content, type) {
 }
 
 export default function Settings({ lang }) {
-  const { settings, updateSettings, setLanguage, exportJSON, toCSV, notify, demo, ledger, setPinCode, getMessages, creditConfig, updateCreditConfig, customers, updateCustomer } = useApp();
+  const { settings, updateSettings, setLanguage, exportJSON, toCSV, notify, demo, ledger, setPinCode, getMessages, creditConfig, updateCreditConfig, customers, updateCustomer, syncBackend, sendQueuedReceipts } = useApp();
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
   const [hotWord, setHotWord] = useState('');
@@ -46,6 +46,10 @@ export default function Settings({ lang }) {
   const [meant, setMeant] = useState('');
   const [resolveText, setResolveText] = useState('');
   const [resolveResult, setResolveResult] = useState(null);
+  const [syncUrlDraft, setSyncUrlDraft] = useState(settings.syncUrl || '');
+  const [syncShopDraft, setSyncShopDraft] = useState(settings.syncShopId || '');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [drainBusy, setDrainBusy] = useState(false);
 
   const savePin = async () => {
     if (!/^\d{4}$/.test(pin) || pin !== pin2) {
@@ -258,6 +262,56 @@ export default function Settings({ lang }) {
     notify(t(lang, 'credit.aliasSaved'), 'ok');
     setResolveResult(null);
     setResolveText('');
+  };
+
+  const runSyncNow = async () => {
+    // Persist drafts first so syncBackend reads the values just typed.
+    updateSettings({
+      syncUrl: syncUrlDraft.trim().replace(/\/+$/, ''),
+      syncShopId: syncShopDraft.trim()
+    });
+    setSyncBusy(true);
+    try {
+      const res = await syncBackend({
+        syncUrl: syncUrlDraft.trim().replace(/\/+$/, ''),
+        syncShopId: syncShopDraft.trim()
+      });
+      if (res.action === 'skipped') {
+        notify(t(lang, 'settings.syncNoUrl'), 'error');
+      } else if (res.action === 'equal') {
+        notify(t(lang, 'sync.upToDate'), 'ok');
+      } else if (res.action === 'push') {
+        notify(t(lang, 'sync.pushed', { count: res.added ?? 0 }), 'ok');
+      } else if (res.action === 'pull') {
+        notify(t(lang, 'sync.pulled', { count: res.ahead ?? 0 }), 'ok');
+      }
+      feedback.success();
+    } catch (err) {
+      const code = String(err?.message || '');
+      notify(
+        code.includes('SYNC_CONFLICT') ? t(lang, 'sync.conflict')
+          : code.startsWith('SERVER_CHAIN_BROKEN') ? t(lang, 'sync.serverBroken')
+          : `${t(lang, 'settings.syncFailed')}: ${code}`,
+        'error'
+      );
+      feedback.error();
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const runDrainReceipts = async () => {
+    setDrainBusy(true);
+    try {
+      const r = await sendQueuedReceipts();
+      notify(t(lang, 'receipts.drainDone', { sent: r.sent, failed: r.failed, skipped: r.skipped }), r.sent > 0 ? 'ok' : 'error');
+      feedback.tap();
+    } catch {
+      notify(t(lang, 'voice.error'), 'error');
+      feedback.error();
+    } finally {
+      setDrainBusy(false);
+    }
   };
 
   const messages = getMessages();
@@ -474,6 +528,9 @@ export default function Settings({ lang }) {
           onBlur={(e) => updateSettings({ receiptRelayEndpoint: e.target.value.trim().replace(/\/+$/, '') })}
         />
         <p className="small muted">{t(lang, 'settings.receiptRelayHint')}</p>
+        <Button type="button" variant="secondary" icon={RefreshCw} onClick={runDrainReceipts} disabled={drainBusy}>
+          {t(lang, 'receipts.sendQueued')}
+        </Button>
         <p className="small muted">{t(lang, 'receipts.log')}</p>
         {messages.length === 0 ? (
           <p className="small muted">{t(lang, 'receipts.noMessages')}</p>
@@ -487,6 +544,37 @@ export default function Settings({ lang }) {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="settings-card">
+        <h2><RefreshCw size={18} /> {t(lang, 'settings.syncTitle')}</h2>
+        <p className="small muted">{t(lang, 'settings.syncHint')}</p>
+        <div className="form-stack">
+          <label className="field-label" htmlFor="sync-url">{t(lang, 'settings.syncUrl')}</label>
+          <input id="sync-url" className="plain-input" value={syncUrlDraft} onChange={(e) => setSyncUrlDraft(e.target.value)} placeholder="http://localhost:8000" autoComplete="off" />
+          <label className="field-label" htmlFor="sync-shop">{t(lang, 'settings.syncShopId')}</label>
+          <input id="sync-shop" className="plain-input" value={syncShopDraft} onChange={(e) => setSyncShopDraft(e.target.value)} placeholder={ledger?.shop?.id || 'shop_demo'} autoComplete="off" />
+          <div className="setting-row">
+            <div className="setting-row__text">
+              <strong>{t(lang, 'settings.autoSync')}</strong>
+              <span className="small muted">
+                {settings.lastSyncAt ? t(lang, 'settings.lastSync', { date: new Date(settings.lastSyncAt).toLocaleString() }) : t(lang, 'settings.neverSynced')}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={`switch${settings.autoSync ? ' is-on' : ''}`}
+              role="switch"
+              aria-checked={Boolean(settings.autoSync)}
+              onClick={() => { feedback.tap(); updateSettings({ autoSync: !settings.autoSync }); }}
+            >
+              <span />
+            </button>
+          </div>
+          <Button type="button" variant="primary" icon={RefreshCw} onClick={runSyncNow} disabled={syncBusy}>
+            {t(lang, 'settings.syncNow')}
+          </Button>
+        </div>
       </section>
 
       <section className="settings-card">
