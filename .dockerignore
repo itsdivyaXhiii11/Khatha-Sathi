@@ -1,3 +1,9 @@
 node_modules
 dist
 .git
+backend/.venv
+backend/**/*.pyc
+backend/__pycache__
+
+# Python backend is built from ./backend, not part of the web image
+backend

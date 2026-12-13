@@ -147,3 +147,20 @@ export function ledgerSnapshot(customers = [], events = [], totals = {}) {
 export function speakable(text) {
   return String(text || '').trim().slice(0, 2_000);
 }
+
+/** Offline wake-word status from the local Chotu service. */
+export async function chotuWakeStatus(settings) {
+  const response = await request(settings, '/api/wakeword/status');
+  return response.json();
+}
+
+/** Score one 16 kHz mono PCM16 chunk locally. Audio is not stored server-side. */
+export async function chotuWakeDetect(settings, pcmBytes) {
+  const response = await fetch(`${chotuEndpoint(settings)}/api/wakeword/detect`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: pcmBytes
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}

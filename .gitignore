@@ -25,3 +25,11 @@ services/chotu/**/*.wav
 services/chotu/**/__pycache__/
 **/__pycache__/
 *.py[cod]
+# Phase 13 Python backend artifacts
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/.pytest_cache/
+backend/*.db
+backend/*.db-wal
+backend/*.db-shm

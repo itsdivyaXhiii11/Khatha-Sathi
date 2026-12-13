@@ -13,6 +13,7 @@ import { speakText } from '../lib/speech.js';
 import { navigate } from '../lib/router.js';
 import LanguageToggle from '../components/LanguageToggle.jsx';
 import { hashPin } from '../lib/settings.js';
+import { ForecastCard } from '../components/CreditPanels.jsx';
 
 function download(filename, content, type) {
   try {
@@ -138,6 +139,8 @@ export default function Reports({ lang }) {
           ))}
         </div>
       </section>
+
+      <ForecastCard lang={lang} />
 
       <button type="button" className={`chain-card chain-card--link${chain.ok ? ' is-ok' : ' is-bad'}`} onClick={() => { feedback.tap(); navigate('/audit'); }}>
         <span className="chain-card__icon">{chain.ok ? <ShieldCheck size={24} /> : <ShieldAlert size={24} />}</span>

@@ -28,18 +28,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import requests
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from engine import ChotuEngine
+from wakeword import WakeWordDetector
 from paths import (
     DATA_DIR,
     ENV_FILE,
     MOCK_CUSTOMERS,
     OWNER_PROFILE,
     SPEAKER_MODEL_DIR,
+    WAKE_MODEL_PATH,
 )
 
 load_dotenv(ENV_FILE)
@@ -86,6 +88,7 @@ app.add_middleware(
 _sessions: dict[str, dict[str, Any]] = {}
 _ledger_lock = threading.Lock()
 _voice_lock = threading.Lock()
+_wake_detector = WakeWordDetector(WAKE_MODEL_PATH)
 
 
 class ChatBody(BaseModel):
@@ -408,6 +411,7 @@ def health():
             "gnani": bool((os.getenv("GNANI_API_KEY") or "").strip()),
             "speaker_model": SPEAKER_MODEL_DIR.is_dir(),
             "voice_profile": OWNER_PROFILE.is_file(),
+            "wake_word": _wake_detector.status()["configured"],
         },
         "privacy": "local companion only; no ledger is persisted by this service",
         "port": 8790,
@@ -536,6 +540,20 @@ def speak(body: SpeakBody):
     if not response.ok or content_type != "audio/wav" or not response.content.startswith(b"RIFF"):
         raise HTTPException(status_code=502, detail="Gnani TTS did not return a WAV file")
     return Response(content=response.content, media_type="audio/wav")
+
+
+@app.get("/api/wakeword/status")
+def wakeword_status():
+    return _wake_detector.status()
+
+
+@app.post("/api/wakeword/detect")
+async def wakeword_detect(request: Request):
+    """Score a chunk of 16 kHz mono PCM16 audio (raw body). Audio is not stored."""
+    data = await request.body()
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="audio chunk too large")
+    return _wake_detector.detect_pcm16(data)
 
 
 @app.get("/api/voice/status")

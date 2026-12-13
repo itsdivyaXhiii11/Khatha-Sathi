@@ -17,3 +17,5 @@ MOCK_CUSTOMERS = Path(os.environ.get("CHOTU_MOCK_CUSTOMERS") or (DATA_DIR / "moc
 VOICE_PROFILES = DATA_DIR / "voice_auth" / "voice_profiles"
 OWNER_PROFILE = VOICE_PROFILES / "owner_profile.pt"
 SPEAKER_MODEL_DIR = DATA_DIR / "pretrained_models" / "spkrec-ecapa-voxceleb"
+WAKE_DIR = DATA_DIR / "wake"
+WAKE_MODEL_PATH = WAKE_DIR / "hey_chotu.onnx"

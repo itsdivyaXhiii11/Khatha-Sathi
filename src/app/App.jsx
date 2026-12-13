@@ -42,6 +42,7 @@ import BahiImport from './screens/BahiImport.jsx';
 import Suppliers from './screens/Suppliers.jsx';
 import { parseSupplierCommand } from './lib/supplier.js';
 import { parsePromiseCommand } from './lib/collections.js';
+import { applyCorrections, parseCreditCheckCommand, buildLedgers, creditCheck } from './lib/credit.js';
 
 const IDLE = { mode: 'idle' };
 const READBACK_WINDOW_MS = 6000;
@@ -70,7 +71,7 @@ function draftFromPayload(payload, customers) {
 
 export default function App() {
   const app = useApp();
-  const { settings, customers, locked, ready, append, addCustomer, notify, toast, getSuppliers, appendSupplier, storageWarning } = app;
+  const { settings, customers, locked, ready, append, addCustomer, notify, toast, getSuppliers, appendSupplier, storageWarning, events: allEvents, creditConfig, creditLimits } = app;
   const route = useRoute();
   const lang = settings.language;
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -658,7 +659,9 @@ export default function App() {
   };
 
   const handleVoiceText = async (text, language = lang) => {
-    const value = String(text ?? '').trim();
+    // Phase 13 — Learn Your Shop: fix mis-hearings the shopkeeper has confirmed
+    // ("Ramu" -> "Ramesh") before anything parses the transcript.
+    const value = applyCorrections(String(text ?? '').trim(), settings.learnedCorrections || []).corrected;
     const session = ++sessionRef.current;
     if (!value) {
       setFlow({ mode: 'voice', state: 'error', transcript: '', error: t(language, 'voice.heardNothing') });
@@ -672,6 +675,30 @@ export default function App() {
     setFlow({ mode: 'voice', state: 'thinking', transcript: value, error: '' });
 
     if (handleVoiceCustomerCommand(value, language)) return;
+
+    // Phase 13 — safe credit check by voice: "Ramesh ko 500 aur de sakta hoon?"
+    // Computed by code, spoken back; the shopkeeper still decides.
+    const creditAsk = parseCreditCheckCommand(value, customers);
+    if (creditAsk) {
+      try {
+        const ledgerRow = buildLedgers(allEvents).get(creditAsk.customerId) || null;
+        const result = creditCheck(ledgerRow, creditAsk.amount, creditConfig, Date.now(), {
+          creditLimit: creditLimits?.[creditAsk.customerId] || null
+        });
+        const spoken = `${t(language, `credit.indicator.${result.indicator}`)} ${result.headline} ${result.reasons[0]?.text || ''}`;
+        stopReadback();
+        feedback.tap();
+        speakText(spoken, language).catch(() => {});
+        notify(spoken, result.indicator === 'red' ? 'error' : 'ok');
+        setFlow(IDLE);
+        navigate(`/customers/${encodeURIComponent(creditAsk.customerId)}`);
+        return;
+      } catch {
+        feedback.error();
+        notify(t(language, 'voice.error'), 'error');
+        return;
+      }
+    }
 
     // Collections: a spoken "kal dunga" becomes a tracked promise, not a balance edit.
     const promise = parsePromiseCommand(value, customers, { now: Date.now() });

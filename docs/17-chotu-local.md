@@ -92,10 +92,24 @@ the browser's Web Speech API. That means:
 - if the browser does not support speech recognition, the UI says so and the mic button and
   text input remain available.
 
-For a fully offline always-on wake word, the next step is a custom **openWakeWord** “hey chotu”
-ONNX model (the ZIP only contains a model-list test, no custom model). That model can replace the
-browser listener without changing the rest of the flow. A custom Picovoice Porcupine keyword is
-another option, but requires a Picovoice account and a platform model.
+For a fully offline wake word, the service now has a complete local path:
+
+- **Settings → Chotu → Wake listening mode**: choose “On this computer (offline)” instead of
+  “Browser speech”. The browser then streams 16 kHz PCM16 chunks to
+  `POST /api/wakeword/detect` on the local service — audio is scored on this machine and
+  never stored — and fires the same wake flow on a detection.
+- `services/chotu/wakeword.py` loads a **custom openWakeWord** model
+  (`.local/chotu/wake/hey_chotu.onnx`, threshold `CHOTU_WAKE_THRESHOLD`, default 0.5).
+  Without the model/package it reports `configured: false` from
+  `GET /api/wakeword/status` (also in `/health`) and the browser mode remains available.
+- Training is owner-specific and cannot be done for you:
+  `services/chotu/wake_word/train_wakeword.py --check` validates clips in
+  `.local/chotu/wake/positive/` + `negative/` (20+ clips of “Hey Chotu” in your voice),
+  and `--train` starts the openWakeWord training/export step. Install the optional deps
+  with `pip install openwakeword onnxruntime` (commented in `requirements.txt`).
+
+A custom Picovoice Porcupine keyword is another option, but requires a Picovoice account
+and a platform model.
 
 ## Voice authentication
 
@@ -136,6 +150,8 @@ sent by the browser. If the data is insufficient, it says so.
 | `POST /api/audio/transcribe` | Convert uploaded audio and call Gnani Prisma |
 | `POST /api/audio/speak` | Return Gnani Timbre WAV audio |
 | `GET /api/voice/status` | Whether a profile/model exists and the threshold |
+| `GET /api/wakeword/status` | Whether the offline hey_chotu model is configured |
+| `POST /api/wakeword/detect` | Score a 16 kHz PCM16 chunk for the wake phrase (not stored) |
 | `POST /api/voice/verify` | ECAPA voice match score |
 | `POST /api/voice/enroll` | Average at least three local voice samples into a new profile |
 

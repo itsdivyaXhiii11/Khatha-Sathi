@@ -96,3 +96,107 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
 
   return { start, stop, supported };
 }
+
+/* ---------------------------------------------------------- local wake word */
+
+/** Linear-resample mono Float32 samples to 16 kHz. Pure (unit-tested). */
+export function downsampleTo16k(samples, inputRate) {
+  const rate = Number(inputRate) || 16000;
+  if (rate === 16000) return Float32Array.from(samples);
+  const ratio = rate / 16000;
+  const outLength = Math.max(1, Math.floor(samples.length / ratio));
+  const out = new Float32Array(outLength);
+  for (let i = 0; i < outLength; i += 1) {
+    const pos = i * ratio;
+    const lo = Math.floor(pos);
+    const hi = Math.min(samples.length - 1, lo + 1);
+    const frac = pos - lo;
+    out[i] = samples[lo] * (1 - frac) + samples[hi] * frac;
+  }
+  return out;
+}
+
+/** Convert Float32 samples in [-1, 1] to PCM16 little-endian bytes. Pure (unit-tested). */
+export function floatToPcm16(samples) {
+  const bytes = new Uint8Array(samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < samples.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(i * 2, Math.round(clamped * 32767), true);
+  }
+  return bytes;
+}
+
+/**
+ * Offline wake-word listener: microphone audio is downsampled to 16 kHz PCM16 and
+ * scored by the local Chotu service (openWakeWord). Nothing is recorded or stored.
+ * Returns `{ start, stop, supported }`; `supported` is false without mic/AudioContext.
+ */
+export function createLocalWakeWordListener({ settings, detect, onWake, onStatus, onError } = {}) {
+  const supported = typeof window !== 'undefined'
+    && Boolean(window.AudioContext || window.webkitAudioContext)
+    && typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia)
+    && typeof detect === 'function';
+  let stopped = false;
+  let fired = false;
+  let busy = false;
+  let stream = null;
+  let context = null;
+  let node = null;
+  let pending = [];
+
+  const flush = async () => {
+    if (busy || fired || stopped || !pending.length) return;
+    busy = true;
+    const pcm = floatToPcm16(new Float32Array(pending.flatMap((chunk) => [...chunk])));
+    pending = [];
+    try {
+      const result = await detect(settings, pcm);
+      if (!stopped && result?.detected) {
+        fired = true;
+        onStatus?.('woken');
+        stop();
+        onWake?.('local-wakeword');
+      }
+    } catch {
+      onError?.('local-unavailable');
+    } finally {
+      busy = false;
+    }
+  };
+
+  const start = async () => {
+    if (!supported || stopped) return false;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      context = new AudioCtor();
+      const source = context.createMediaStreamSource(stream);
+      node = context.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = (event) => {
+        if (stopped || fired) return;
+        const samples = downsampleTo16k(event.inputBuffer.getChannelData(0), context.sampleRate);
+        pending.push(samples);
+        if (pending.reduce((n, chunk) => n + chunk.length, 0) >= 8000) flush();
+      };
+      source.connect(node);
+      node.connect(context.destination);
+      onStatus?.('listening');
+      return true;
+    } catch (error) {
+      onError?.(error?.name === 'NotAllowedError' ? 'not-allowed' : 'unsupported');
+      stop();
+      return false;
+    }
+  };
+
+  const stop = () => {
+    stopped = true;
+    try { node?.disconnect(); } catch { /* ignore */ }
+    try { context?.close(); } catch { /* ignore */ }
+    try { stream?.getTracks().forEach((track) => track.stop()); } catch { /* ignore */ }
+    node = null; context = null; stream = null;
+  };
+
+  return { start, stop, supported };
+}

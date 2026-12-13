@@ -18,6 +18,7 @@ answers *what we are building, for whom, and how we will judge it*.
 | [15-everyday-power.md](15-everyday-power.md) | Everyday power features. |
 | [16-offline-data-safety.md](16-offline-data-safety.md) | PWA, backups, storage failure handling and PIN-on-launch. |
 | [17-chotu-local.md](17-chotu-local.md) | Optional local Chotu assistant, Gnani speech, ECAPA voice lock and “Hey Chotu”. |
+| [18-credit-intelligence.md](18-credit-intelligence.md) | Phase 13: reliability score, safe credit check, settlements, forecast, Learn Your Shop — same rules in JS and the Python backend. |
 
 ## Phase 1 status
 
@@ -68,6 +69,7 @@ Phase 3; the prototype is the reference, not `src/`.
 | 10 — Everyday power: statements, bahi import, supplier khata, bulk review | [15-everyday-power.md](15-everyday-power.md), `src/app/screens/Statement.jsx` | done |
 | 11 — Offline-first & data safety | [16-offline-data-safety.md](16-offline-data-safety.md), `src/app/lib/backup.js`, `src/app/lib/storage.js` | implemented; manual airplane-mode sign-off remains |
 | 12 — Chotu local companion | [17-chotu-local.md](17-chotu-local.md), `services/chotu/`, `src/app/screens/Chotu.jsx` | implemented; wake phrase uses the browser speech service while the app is open |
+| 13 — Credit intelligence | [18-credit-intelligence.md](18-credit-intelligence.md), `src/app/lib/credit.js`, `backend/` | done; JS↔Python parity checked, native-speaker check of settlement wording remains |
 
 `npm test` covers all layers; `npm run build` emits the app shell plus the
 developer ledger inspector.

@@ -10,6 +10,8 @@ import Avatar from '../components/Avatar.jsx';
 import Sheet from '../components/Sheet.jsx';
 import Button from '../components/Button.jsx';
 import { navigate } from '../lib/router.js';
+import { Gauge, Percent } from 'lucide-react';
+import { ReliabilityCard, CreditCheckSheet, SettlementSheet } from '../components/CreditPanels.jsx';
 
 const MONEY = new Set(['credit', 'payment', 'writeoff']);
 const FILTERS = ['all', 'd0_7', 'd8_30', 'd30p', 'clear'];
@@ -110,9 +112,10 @@ function CustomerRow({ customer, lang }) {
 }
 
 function EditCustomerSheet({ lang, customer, customers, onClose }) {
-  const { updateCustomer, mergeCustomers, notify } = useApp();
+  const { updateCustomer, mergeCustomers, notify, creditLimits, setCustomerCreditLimit, creditConfig } = useApp();
   const [name, setName] = useState(customer.name || '');
   const [phone, setPhone] = useState(customer.phone || '');
+  const [creditLimit, setCreditLimit] = useState(creditLimits[customer.id] ? String(creditLimits[customer.id]) : '');
   const [aliasInput, setAliasInput] = useState('');
   const [aliases, setAliases] = useState((customer.aliases || []).filter((a) => a !== customer.name?.toLowerCase?.()));
   const [mergeTarget, setMergeTarget] = useState('');
@@ -129,6 +132,7 @@ function EditCustomerSheet({ lang, customer, customers, onClose }) {
     e.preventDefault();
     try {
       updateCustomer(customer.id, { name: name.trim(), phone: phone.trim() || null, aliases });
+      setCustomerCreditLimit(customer.id, creditLimit === '' ? null : Math.round(Number(creditLimit)));
       feedback.success();
       notify(t(lang, 'customers.saved'), 'ok');
       onClose(true);
@@ -167,6 +171,9 @@ function EditCustomerSheet({ lang, customer, customers, onClose }) {
         <label className="field-label" htmlFor="edit-customer-phone">{t(lang, 'customers.phonePlaceholder')}</label>
         <input id="edit-customer-phone" className="plain-input" value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^\d+\s-]/g, '').slice(0, 16))} inputMode="tel" autoComplete="tel" />
 
+        <label className="field-label" htmlFor="edit-customer-limit">{t(lang, 'credit.limitLabel', { amount: rupees(creditConfig.defaultCreditLimit) })}</label>
+        <input id="edit-customer-limit" className="plain-input" value={creditLimit} inputMode="numeric" onChange={(e) => setCreditLimit(e.target.value.replace(/[^\d]/g, '').slice(0, 8))} placeholder={String(creditConfig.defaultCreditLimit)} autoComplete="off" />
+
         <label className="field-label" htmlFor="edit-customer-alias">{t(lang, 'customers.aliases')}</label>
         <div className="alias-row">
           <input id="edit-customer-alias" className="plain-input" value={aliasInput} onChange={(e) => setAliasInput(e.target.value)} placeholder={t(lang, 'customers.aliasPlaceholder')} autoComplete="off" />
@@ -201,6 +208,8 @@ function EditCustomerSheet({ lang, customer, customers, onClose }) {
 function CustomerDetail({ customer, lang, onVoice, onManual }) {
   const { ledger, version, events, customers, isDisputed, disputeEvent, notify } = useApp();
   const [editing, setEditing] = useState(false);
+  const [creditCheckOpen, setCreditCheckOpen] = useState(false);
+  const [settlementOpen, setSettlementOpen] = useState(false);
   const view = useMemo(() => {
     try { return ledger.getCustomer(customer.id); } catch { return null; }
   }, [ledger, customer.id, version]);
@@ -299,6 +308,17 @@ function CustomerDetail({ customer, lang, onVoice, onManual }) {
         </button>
       </div>
 
+      <div className="detail-actions">
+        <button type="button" className="btn btn--secondary" onClick={() => { feedback.tap(); setCreditCheckOpen(true); }}>
+          <Gauge size={19} /> {t(lang, 'credit.checkButton')}
+        </button>
+        <button type="button" className="btn btn--secondary" onClick={() => { feedback.tap(); setSettlementOpen(true); }}>
+          <Percent size={19} /> {t(lang, 'credit.settleButton')}
+        </button>
+      </div>
+
+      <ReliabilityCard customerId={customer.id} lang={lang} />
+
       <section className="ageing-card">
         <h2>{t(lang, 'customers.ageing')}</h2>
         <div className="ageing-bars">
@@ -362,6 +382,8 @@ function CustomerDetail({ customer, lang, onVoice, onManual }) {
       </button>
 
       {editing ? <EditCustomerSheet lang={lang} customer={customer} customers={customers} onClose={() => setEditing(false)} /> : null}
+      {creditCheckOpen ? <CreditCheckSheet customer={customer} lang={lang} onClose={() => setCreditCheckOpen(false)} /> : null}
+      {settlementOpen ? <SettlementSheet customer={customer} lang={lang} onClose={() => setSettlementOpen(false)} /> : null}
     </div>
   );
 }

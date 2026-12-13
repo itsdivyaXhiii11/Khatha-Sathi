@@ -11,3 +11,7 @@ soundfile>=0.13,<1
 torch>=2.6,<3
 torchaudio>=2.6,<3
 speechbrain>=1.0.3,<2
+# Optional offline "Hey Chotu" wake word (services/chotu/wakeword.py).
+# Only needed for local wake mode; the browser wake phrase works without it.
+# openwakeword>=0.6,<1
+# onnxruntime>=1.17,<2

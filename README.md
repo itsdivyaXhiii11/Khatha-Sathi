@@ -53,6 +53,7 @@ For real Gnani voice, run the relay with `GNANI_API_KEY` set and point the app a
 | `src/app/lib/voice/` | Voice gate, Gnani streaming STT adapter, cached TTS, correction/undo target resolution |
 | `scripts/voice-relay.mjs` | Local relay that keeps `GNANI_API_KEY` server-side for Gnani STT/TTS |
 | `testset/` + `scripts/noise-test.mjs` | 60-utterance benchmark manifest and noise baseline scorer |
+| `src/app/lib/credit.js` + `backend/` | Phase 13 credit intelligence — reliability score, safe credit check (also by voice: *"Ramesh ko 500 aur de sakta hoon?"*), settlement offers, collections forecast, Learn Your Shop. Same deterministic rules in JS (offline PWA) and the Python FastAPI backend (`cd backend && pip install -r requirements-dev.txt && python -m pytest`, then `uvicorn app.main:app`). See [`docs/18-credit-intelligence.md`](docs/18-credit-intelligence.md). |
 
 ## Attribution
 
@@ -65,5 +66,5 @@ in `src/main.jsx` were written for this submission.
 - Without a Gnani relay/key, speech uses the browser Web Speech API (best in Chrome/Edge); typed commands work everywhere.
 - Real Gnani STT/TTS needs `GNANI_API_KEY` in the relay environment and `VITE_GNANI_RELAY_URL` in the app. Keys are never committed.
 - Noise round 1 audio evidence is pending; the committed baseline is parser-only (see `docs/13-voice-loop.md`).
-- Data lives in the browser (localStorage), no server or multi-device sync.
+- Data lives in the browser (localStorage/IDB); the Phase 13 Python backend in `backend/` is optional and not yet wired for multi-device sync into the PWA.
 - Number words are covered up to lakhs; Kannada number words are not covered (Kannada digits are).

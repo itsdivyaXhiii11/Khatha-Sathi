@@ -9,7 +9,7 @@ import {
   chotuVoiceLanguage,
   ledgerSnapshot
 } from '../src/app/lib/chotu.js';
-import { isWakePhrase } from '../src/app/lib/wake.js';
+import { isWakePhrase, downsampleTo16k, floatToPcm16, createLocalWakeWordListener } from '../src/app/lib/wake.js';
 
 test('wake phrase accepts English, Hindi and Kannada forms', () => {
   assert.equal(isWakePhrase('Hey Chotu, Ramesh ka 100 udhaar'), true);
@@ -63,4 +63,23 @@ test('ledger snapshot sends only the fields Chotu needs', () => {
   assert.equal('phone' in snapshot.customers[0], false);
   assert.equal('note' in snapshot.events[0].data, false);
   assert.equal('transcript' in snapshot.events[0].data, false);
+});
+
+test('local wake-word helpers: downsample and PCM16 conversion', () => {
+  // 32 kHz -> 16 kHz halves the samples
+  const down = downsampleTo16k(new Float32Array([0, 1, 0, -1]), 32000);
+  assert.equal(down.length, 2);
+  assert.equal(down[0], 0);
+  // already 16 kHz is a copy
+  const same = downsampleTo16k(new Float32Array([0.5]), 16000);
+  assert.equal(same[0], 0.5);
+  // PCM16 little-endian, clamped
+  const pcm = floatToPcm16(new Float32Array([0, 1, -1, 2]));
+  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  assert.deepEqual([0, 1, 2, 3].map((i) => view.getInt16(i * 2, true)), [0, 32767, -32767, 32767]);
+});
+
+test('local wake-word listener is unsupported without browser audio APIs', () => {
+  const listener = createLocalWakeWordListener({ settings: {}, detect: async () => ({ detected: true }) });
+  assert.equal(listener.supported, false);
 });

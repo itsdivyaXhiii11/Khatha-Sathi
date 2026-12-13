@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowLeft, Lock, Download, Upload, Shield, Trash2, Plus, X, FileJson, FileSpreadsheet, KeyRound, Mic, UserCog, MessageSquareText, Bot, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Lock, Download, Upload, Shield, Trash2, Plus, X, FileJson, FileSpreadsheet, KeyRound, Mic, UserCog, MessageSquareText, Bot, RefreshCw, Gauge, GraduationCap } from 'lucide-react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
 import { feedback } from '../lib/feedback.js';
@@ -11,6 +11,7 @@ import Button from '../components/Button.jsx';
 import { navigate } from '../lib/router.js';
 import { createBackup, unwrapBackup } from '../lib/backup.js';
 import { createLedger } from '../../ledger/api.js';
+import { resolveName, coreName } from '../lib/credit.js';
 import { DEFAULT_CHOTU_ENDPOINT, chotuHealth } from '../lib/chotu.js';
 
 function download(filename, content, type) {
@@ -22,7 +23,7 @@ function download(filename, content, type) {
 }
 
 export default function Settings({ lang }) {
-  const { settings, updateSettings, setLanguage, exportJSON, toCSV, notify, demo, ledger, setPinCode, getMessages } = useApp();
+  const { settings, updateSettings, setLanguage, exportJSON, toCSV, notify, demo, ledger, setPinCode, getMessages, creditConfig, updateCreditConfig, customers, updateCustomer } = useApp();
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
   const [hotWord, setHotWord] = useState('');
@@ -34,6 +35,15 @@ export default function Settings({ lang }) {
   const [speakerPhrase, setSpeakerPhrase] = useState('');
   const [chotuEndpointDraft, setChotuEndpointDraft] = useState(settings.chotuEndpoint || DEFAULT_CHOTU_ENDPOINT);
   const [chotuStatus, setChotuStatus] = useState(null);
+  // Phase 13 — credit rules + Learn Your Shop
+  const [termsDays, setTermsDays] = useState(String(creditConfig.termsDays));
+  const [graceDays, setGraceDays] = useState(String(creditConfig.graceDays));
+  const [defaultLimit, setDefaultLimit] = useState(String(creditConfig.defaultCreditLimit));
+  const [horizonDays, setHorizonDays] = useState(String(creditConfig.forecastHorizonDays));
+  const [heard, setHeard] = useState('');
+  const [meant, setMeant] = useState('');
+  const [resolveText, setResolveText] = useState('');
+  const [resolveResult, setResolveResult] = useState(null);
 
   const savePin = async () => {
     if (!/^\d{4}$/.test(pin) || pin !== pin2) {
@@ -109,7 +119,8 @@ export default function Settings({ lang }) {
         customers: snapshot.customers,
         suppliers: snapshot.suppliers || [],
         events: snapshot.events,
-        supplierEvents: snapshot.supplierEvents || []
+        supplierEvents: snapshot.supplierEvents || [],
+        extras: snapshot.extras || {}
       });
       await clearLedgerStorage();
       await saveLedgerSnapshot(snapshot, { pin: null });
@@ -196,6 +207,56 @@ export default function Settings({ lang }) {
     }
   };
 
+  const saveCreditRules = () => {
+    try {
+      updateCreditConfig({
+        termsDays: Math.max(1, Math.round(Number(termsDays) || 15)),
+        graceDays: Math.max(0, Math.round(Number(graceDays) || 0)),
+        defaultCreditLimit: Math.max(1, Math.round(Number(defaultLimit) || 5000)),
+        forecastHorizonDays: Math.max(1, Math.min(60, Math.round(Number(horizonDays) || 7)))
+      });
+      feedback.success();
+      notify(t(lang, 'common.done'), 'ok');
+    } catch (err) {
+      notify(err.message, 'error');
+      feedback.error();
+    }
+  };
+
+  const addLearnedCorrection = () => {
+    const h = heard.trim().slice(0, 80);
+    const m = meant.trim().slice(0, 80);
+    if (!h || !m || coreName(h) === coreName(m)) return;
+    const next = [
+      ...(settings.learnedCorrections || []).filter((c) => coreName(c.heard) !== coreName(h)),
+      { heard: h, meant: m, kind: 'phrase' }
+    ].slice(-50);
+    updateSettings({ learnedCorrections: next });
+    setHeard(''); setMeant('');
+    feedback.success();
+  };
+
+  const removeLearnedCorrection = (h) => {
+    feedback.tap();
+    updateSettings({ learnedCorrections: (settings.learnedCorrections || []).filter((c) => c.heard !== h) });
+  };
+
+  const runResolve = () => {
+    const aliases = [];
+    for (const c of customers) for (const a of c.aliases || []) aliases.push({ customerId: c.id, alias: a, aliasNorm: coreName(a) });
+    setResolveResult(resolveName(resolveText, customers, aliases));
+  };
+
+  const confirmAlias = (match) => {
+    const customer = customers.find((c) => c.id === match.customerId);
+    if (!customer) return;
+    updateCustomer(customer.id, { alias: resolveText.trim().slice(0, 60) });
+    feedback.success();
+    notify(t(lang, 'credit.aliasSaved'), 'ok');
+    setResolveResult(null);
+    setResolveText('');
+  };
+
   const messages = getMessages();
   const consentLog = settings.consentLog || [];
 
@@ -272,6 +333,19 @@ export default function Settings({ lang }) {
                 aria-checked={Boolean(settings.chotuWakeEnabled)}
               >
                 {settings.chotuWakeEnabled ? t(lang, 'settings.on') : t(lang, 'settings.off')}
+              </button>
+            </div>
+            <div className="setting-row">
+              <div className="setting-row__text">
+                <strong>{t(lang, 'settings.chotuWakeMode')}</strong>
+                <span className="small muted">{t(lang, settings.chotuWakeMode === 'local' ? 'settings.chotuWakeModeLocalHint' : 'settings.chotuWakeModeBrowserHint')}</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn--sm btn--secondary"
+                onClick={() => { feedback.tap(); updateSettings({ chotuWakeMode: settings.chotuWakeMode === 'local' ? 'browser' : 'local' }); }}
+              >
+                {t(lang, settings.chotuWakeMode === 'local' ? 'settings.chotuWakeModeLocal' : 'settings.chotuWakeModeBrowser')}
               </button>
             </div>
             <div className="setting-row">
@@ -399,6 +473,69 @@ export default function Settings({ lang }) {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="settings-card">
+        <h2><Gauge size={18} /> {t(lang, 'credit.rulesTitle')}</h2>
+        <p className="small muted">{t(lang, 'credit.rulesHint')}</p>
+        <div className="form-stack">
+          <label className="field-label" htmlFor="credit-terms">{t(lang, 'credit.termsDays')}</label>
+          <input id="credit-terms" className="plain-input" inputMode="numeric" value={termsDays} onChange={(e) => setTermsDays(e.target.value.replace(/[^\d]/g, '').slice(0, 3))} />
+          <label className="field-label" htmlFor="credit-grace">{t(lang, 'credit.graceDays')}</label>
+          <input id="credit-grace" className="plain-input" inputMode="numeric" value={graceDays} onChange={(e) => setGraceDays(e.target.value.replace(/[^\d]/g, '').slice(0, 2))} />
+          <label className="field-label" htmlFor="credit-limit">{t(lang, 'credit.defaultLimit')}</label>
+          <input id="credit-limit" className="plain-input" inputMode="numeric" value={defaultLimit} onChange={(e) => setDefaultLimit(e.target.value.replace(/[^\d]/g, '').slice(0, 8))} />
+          <label className="field-label" htmlFor="credit-horizon">{t(lang, 'credit.horizonDays')}</label>
+          <input id="credit-horizon" className="plain-input" inputMode="numeric" value={horizonDays} onChange={(e) => setHorizonDays(e.target.value.replace(/[^\d]/g, '').slice(0, 2))} />
+          <Button type="button" variant="primary" full onClick={saveCreditRules}>{t(lang, 'common.save')}</Button>
+        </div>
+      </section>
+
+      <section className="settings-card">
+        <h2><GraduationCap size={18} /> {t(lang, 'credit.learnTitle')}</h2>
+        <p className="small muted">{t(lang, 'credit.learnHint')}</p>
+        <div className="form-stack">
+          <label className="field-label" htmlFor="learn-heard">{t(lang, 'credit.heard')}</label>
+          <input id="learn-heard" className="plain-input" value={heard} onChange={(e) => setHeard(e.target.value)} placeholder={t(lang, 'credit.heardPlaceholder')} autoComplete="off" />
+          <label className="field-label" htmlFor="learn-meant">{t(lang, 'credit.meant')}</label>
+          <input id="learn-meant" className="plain-input" value={meant} onChange={(e) => setMeant(e.target.value)} placeholder={t(lang, 'credit.meantPlaceholder')} autoComplete="off" />
+          <Button type="button" variant="secondary" icon={Plus} onClick={addLearnedCorrection} disabled={!heard.trim() || !meant.trim()}>{t(lang, 'credit.addCorrection')}</Button>
+          {(settings.learnedCorrections || []).length ? (
+            <ul className="history-list">
+              {(settings.learnedCorrections || []).map((c) => (
+                <li key={c.heard} className="history-row">
+                  <div><strong>{c.heard}</strong><span className="small muted">→ {c.meant}</span></div>
+                  <button type="button" className="icon-btn icon-btn--sm" onClick={() => removeLearnedCorrection(c.heard)} aria-label={t(lang, 'common.close')}><X size={16} /></button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="small muted">{t(lang, 'credit.noCorrections')}</p>}
+
+          <label className="field-label" htmlFor="learn-resolve">{t(lang, 'credit.resolveLabel')}</label>
+          <div className="alias-row">
+            <input id="learn-resolve" className="plain-input" value={resolveText} onChange={(e) => { setResolveText(e.target.value); setResolveResult(null); }} placeholder={t(lang, 'credit.resolvePlaceholder')} autoComplete="off" />
+            <button type="button" className="btn btn--secondary btn--sm" onClick={runResolve} disabled={!resolveText.trim()}>{t(lang, 'credit.resolveButton')}</button>
+          </div>
+          {resolveResult ? (
+            <div className="credit-result credit-result--grey" role="status">
+              <p className="small">
+                {resolveResult.status === 'matched' ? t(lang, 'credit.resolveMatched', { name: resolveResult.matches[0]?.name || '' })
+                  : resolveResult.status === 'ambiguous' ? t(lang, 'credit.resolveAmbiguous', { names: resolveResult.matches.map((m) => m.name).join(' / ') })
+                  : resolveResult.status === 'suggest' ? t(lang, 'credit.resolveSuggest', { names: resolveResult.matches.map((m) => m.name).join(' / ') })
+                  : t(lang, 'credit.resolveUnknown')}
+              </p>
+              {resolveResult.status === 'suggest' ? (
+                <div className="settlement-actions">
+                  {resolveResult.matches.map((m) => (
+                    <button key={m.customerId} type="button" className="btn btn--primary btn--sm" onClick={() => confirmAlias(m)}>
+                      {t(lang, 'credit.aliasFor', { name: m.name })}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </section>
 
       <section className="settings-card">

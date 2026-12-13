@@ -386,9 +386,9 @@ test('demo seed is deterministic', () => {
   assert.deepEqual(a.events, b.events);
 });
 
-test('demo data exports the 10 schema collections', () => {
+test('demo data exports the schema collections (incl. Phase 13 extras)', () => {
   const seed = buildSeed();
-  assert.deepEqual(Object.keys(seed).sort(), ['customers', 'events', 'shop', 'supplierEvents', 'suppliers', 'version']);
+  assert.deepEqual(Object.keys(seed).sort(), ['customers', 'events', 'extras', 'shop', 'supplierEvents', 'suppliers', 'version']);
   assert.ok(seed.shop.id);
   assert.ok(DEMO_SUPPLIERS.every((s) => s.id && s.name));
 });
