@@ -69,4 +69,5 @@ in `src/main.jsx` were written for this submission.
 - Data lives in the browser (localStorage/IDB); the Phase 13 Python backend in `backend/` is optional and not yet wired for multi-device sync into the PWA.
 - Number words are covered up to crores in Hindi/Hinglish, English and Kannada (script + roman, including fused 21-99 compounds and ಅರ್ಧ/ಕಾಲು/ಮುಕ್ಕಾಲು fractions).
 - An LLM draft cross-check is optional: set `LLM_API_KEY`/`LLM_MODEL` on `npm run llm:relay` and enable it in Settings. The deterministic parser always decides the amount.
+- Customer receipts queue locally by default; real WhatsApp/SMS delivery is optional via the same relay (`WHATSAPP_TOKEN`/`WHATSAPP_PHONE_ID` or `SMS_API_KEY`/`SMS_BASE_URL`, endpoint set in Settings).
 - The hash chain is anchored: the last saved head is kept separately (`ks-anchor-v1`), so deleting the tail of the log is detected on load.
