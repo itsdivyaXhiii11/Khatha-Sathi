@@ -417,6 +417,31 @@ export default function Settings({ lang }) {
           notify(t(lang, 'common.done'), 'ok');
         }}>{t(lang, 'settings.recordConsent')}</Button>
       </section>
+
+      <section className="settings-card">
+        <h2>{t(lang, 'settings.demoTitle')}</h2>
+        <div className="setting-row">
+          <div className="setting-row__text">
+            <strong>{t(lang, 'settings.demoLabel')}</strong>
+            <span className="small muted">{t(lang, demo ? 'settings.demoOnHint' : 'settings.demoHint')}</span>
+          </div>
+          <button
+            type="button"
+            className={`btn btn--sm ${demo ? 'btn--primary' : 'btn--secondary'}`}
+            role="switch"
+            aria-checked={Boolean(demo)}
+            onClick={() => {
+              feedback.tap();
+              const url = new URL(window.location.href);
+              if (demo) url.searchParams.delete('demo');
+              else url.searchParams.set('demo', '1');
+              window.location.assign(url.toString());
+            }}
+          >
+            {demo ? t(lang, 'settings.demoExit') : t(lang, 'settings.demoEnter')}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

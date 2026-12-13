@@ -14,6 +14,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   tutorialDone: false,
   micGranted: false,
   largeText: false,
+  pilotStartedAt: null,
+  paperCounts: {},
   hotWords: [],
   consentLog: [],
   // Phase 9 — trust layer

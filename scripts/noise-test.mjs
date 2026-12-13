@@ -15,34 +15,13 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { parseEntry } from '../src/nlu/parse.js';
 import { DEMO_CUSTOMERS } from '../src/ledger/seed.js';
-import { wordErrorRate, entryCorrect, summarize } from './noise-lib.mjs';
+import { wordErrorRate, entryCorrect, summarize, parseCsv } from './noise-lib.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const forcedText = args.includes('--text-baseline');
 const outIndex = args.indexOf('--out');
 const outPath = outIndex >= 0 ? args[outIndex + 1] : null;
-
-function parseCsv(text) {
-  const rows = [];
-  let row = [];
-  let field = '';
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quoted) {
-      if (ch === '"' && text[i + 1] === '"') { field += '"'; i += 1; }
-      else if (ch === '"') quoted = false;
-      else field += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ',') { row.push(field); field = ''; }
-    else if (ch === '\n') { row.push(field.replace(/\r$/, '')); rows.push(row); row = []; field = ''; }
-    else field += ch;
-  }
-  if (field || row.length) { row.push(field.replace(/\r$/, '')); rows.push(row); }
-  const [header, ...body] = rows.filter((r) => r.some((v) => v !== ''));
-  return body.map((values) => Object.fromEntries(header.map((key, i) => [key, values[i] ?? ''])));
-}
 
 const manifest = parseCsv(await readFile(resolve(ROOT, 'testset/manifest.csv'), 'utf8'));
 const prompts = JSON.parse(await readFile(resolve(ROOT, 'testset/prompts.json'), 'utf8')).prompts;

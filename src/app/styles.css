@@ -2495,3 +2495,10 @@ button, a, input, select, textarea { touch-action: manipulation; }
 .storage-banner .text-btn { color:var(--saffron-700); white-space:nowrap; }
 @media (max-width: 480px) { .install-card { align-items:flex-start; } .install-card .btn { align-self:stretch; } .backup-nudge { align-items:flex-start; flex-direction:column; } .storage-banner { align-items:flex-start; flex-direction:column; } }
 @media print { .install-card, .backup-nudge, .storage-banner { display:none !important; } }
+
+@media print {
+  body:has(.passport) * { visibility: hidden; }
+  body:has(.passport) .passport, body:has(.passport) .passport * { visibility: visible; }
+  body:has(.passport) .passport { position: absolute; left: 0; top: 0; width: 100%; color: #000; background: #fff; }
+  .passport .no-print { display: none; }
+}

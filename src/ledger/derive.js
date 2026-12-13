@@ -210,6 +210,7 @@ export function replay(events, { asOf = Date.now() } = {}) {
 
   return {
     asOf,
+    effective,
     customers,
     totals: {
       outstanding: Math.round(outstanding),

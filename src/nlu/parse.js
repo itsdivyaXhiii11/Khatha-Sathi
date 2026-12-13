@@ -30,6 +30,11 @@ export function detectLanguage(text) {
 
 const has = (text, words) => words.some((w) => text.includes(w));
 
+// Short negations ("ಅಲ್ಲ", "ಇಲ್ಲ", "alla", "illa") are substrings of ordinary words
+// ("ಅಲ್ಲಿ" = there), so they only count as a correction when they stand alone as tokens.
+const NEGATION_TOKENS = new Set(['ಅಲ್ಲ', 'ಇಲ್ಲ', 'ಅಲ್ಲಾ', 'ಇಲ್ಲಾ', 'ಬೇಡ', 'alla', 'illa', 'illaa', 'beda']);
+const hasNegationToken = (text) => String(text).toLowerCase().split(/[\s,.!?।।:;()"'“”‘’-]+/).some((tok) => NEGATION_TOKENS.has(tok));
+
 const UNDO_WORDS = ['ruko', 'ruk jao', 'cancel', 'undo', 'hata do', 'hatao', 'mat likho', 'delete', 'radd', 'अळಿಸಿ', 'ಅಳಿಸಿ', 'ರದ್ದು', 'हटा', 'रद्द', 'गलती से'];
 const CORRECT_WORDS = ['galat', 'nahi', 'sahi', 'correction', 'correct', 'badal', 'badlo', 'sudhar', 'गलत', 'नहीं', 'सही', 'सुधार', 'ಬದಲಿಸಿ', 'ತಪ್ಪು', 'ಸರಿಪಡಿಸಿ'];
 const BALANCE_WORDS = ['kitna', 'kitne', 'baaki', 'baki', 'hisab', 'hisaab', 'total', 'balance', 'batao', 'bata do', 'dikhao', 'how much', 'ಎಷ್ಟು', 'ಬಾಕಿ', 'ಹಿಸಾಬ್', 'ಒಟ್ಟು', 'कितना', 'बाकी', 'हिसाब', 'कुल'];
@@ -40,7 +45,7 @@ const WRITEOFF_WORDS = ['maaf', 'muaf', 'write off', 'writeoff', 'chhod do', 'ch
 export function detectIntent(text) {
   const t = ` ${normalizeDigits(text).toLowerCase()} `;
   const undo = has(t, UNDO_WORDS);
-  const correct = has(t, CORRECT_WORDS);
+  const correct = has(t, CORRECT_WORDS) || hasNegationToken(t);
   const balance = has(t, BALANCE_WORDS);
   const payment = has(t, PAYMENT_WORDS);
   const writeoff = has(t, WRITEOFF_WORDS);

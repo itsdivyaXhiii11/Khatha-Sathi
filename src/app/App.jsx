@@ -27,6 +27,9 @@ import Chotu from './screens/Chotu.jsx';
 import ChotuWake from './components/ChotuWake.jsx';
 import LockScreen from './screens/LockScreen.jsx';
 import VoiceOverlay from './components/VoiceOverlay.jsx';
+import { logMetric, modeFor } from './lib/metrics.js';
+import { onSpeechStart } from './lib/voice/tts.js';
+import DemoPanel from './components/DemoPanel.jsx';
 import ConfirmSheet from './components/ConfirmSheet.jsx';
 import BalanceSheet from './components/BalanceSheet.jsx';
 import ReadbackBar from './components/ReadbackBar.jsx';
@@ -99,6 +102,28 @@ export default function App() {
   const warmedRef = useRef(new Set());
   const recRef = useRef(null);
   const sessionRef = useRef(0);
+
+  // Phase 14.1 — taps, asks and reply latency.
+  const tapsRef = useRef(0);
+  const heardAtRef = useRef(null);
+  const metricMode = () => modeFor(Date.now(), { demo: app.demo, pilotStartedAt: settings.pilotStartedAt });
+  const modeRef = useRef(metricMode);
+  modeRef.current = metricMode;
+
+  useEffect(() => {
+    const tap = () => { tapsRef.current += 1; };
+    window.addEventListener('pointerdown', tap, true);
+    const off = onSpeechStart(() => {
+      if (heardAtRef.current == null) return;
+      logMetric({ kind: 'latency', ms: Math.round(performance.now() - heardAtRef.current), mode: modeRef.current() });
+      heardAtRef.current = null;
+    });
+    return () => { window.removeEventListener('pointerdown', tap, true); off(); };
+  }, []);
+
+  useEffect(() => {
+    if (flow.mode === 'voice' && flow.state === 'clarify') logMetric({ kind: 'ask', mode: modeRef.current() });
+  }, [flow]);
 
   const stopRecognizer = () => {
     try { recRef.current?.abort(); } catch { /* ignore */ }
@@ -237,13 +262,16 @@ export default function App() {
       if (!customerId) throw new Error('NO_CUSTOMER');
       if (!Number.isInteger(draft.amount) || draft.amount < 1) throw new Error('NO_AMOUNT');
 
-      const data = { customerId, amount: draft.amount, source: 'voice' };
+      const data = { customerId, amount: draft.amount, source: draft.transcript ? 'voice' : 'manual' };
       if (draft.items?.length) data.items = draft.items.slice(0, 20).map((i) => String(i).slice(0, 40));
       if (draft.type === 'writeoff') data.reason = draft.note || 'Spoken write-off';
       else if (draft.note) data.note = draft.note;
       if (draft.transcript) data.transcript = draft.transcript;
 
       const event = append(draft.type, data);
+      if (data.source === 'voice') {
+        logMetric({ kind: 'entry', eventId: event.id, taps: tapsRef.current, confidence: draft.confidence, mode: metricMode() });
+      }
       // Phase 9 — send a receipt after a credit (consent-gated, opt-out aware).
       if (event?.type === 'credit') {
         try { app.sendReceipt({ customerId, amount: draft.amount }); } catch { /* never block the commit */ }
@@ -373,6 +401,23 @@ export default function App() {
       return;
     }
     commitDraft(draft, { language });
+  };
+
+  // Phase 14.3 — a scripted mishear for demos. Labelled as simulated on screen.
+  const simulateMishear = () => {
+    const customer = customers.find((c) => c.name === 'Ramesh Kumar');
+    if (!customer) return;
+    const draft = {
+      type: 'credit', hasIntent: true, unsupported: false, needs: [], confidence: 0.5,
+      customer: { id: customer.id, name: customer.name, isNew: false }, isNewCustomer: false,
+      amount: 340, amountOptions: [340, 430], note: null, items: [],
+      transcript: 'SIMULATED: Ramesh Kumar 340 udhaar'
+    };
+    const gate = { level: 'medium', code: 'amount_mismatch', options: [340, 430] };
+    const clarify = clarifyFor(gate, null, draft, lang, customers);
+    clarifyCtxRef.current = { gate, draft, language: lang };
+    setFlow({ mode: 'voice', state: 'clarify', transcript: draft.transcript, question: clarify.question, choices: clarify.choices, gate, draft, language: lang });
+    speakText(clarify.question, lang).catch(() => {});
   };
 
   const handleClarifyChoice = (choice) => {
@@ -860,6 +905,8 @@ export default function App() {
   const startVoice = (languageOverride, { keepContext = false } = {}) => {
     const language = languageOverride || lang;
     sessionRef.current += 1;
+    if (!keepContext && !clarifyCtxRef.current) tapsRef.current = 0;
+    heardAtRef.current = null;
     stopRecognizer();
     stopReadback();
     stopSpeaking();
@@ -910,7 +957,10 @@ export default function App() {
       },
       onEnd: (finalText) => {
         if (errored) return;
-        if (finalText) handleVoiceText(finalText, language);
+        if (finalText) {
+          heardAtRef.current = performance.now();
+          handleVoiceText(finalText, language);
+        }
         else {
           setFlow({ mode: 'voice', state: 'error', transcript: '', error: t(language, 'voice.heardNothing') });
           feedback.error();
@@ -1064,6 +1114,7 @@ export default function App() {
       </main>
 
       <ChotuWake />
+      {app.demo ? <DemoPanel onMishear={simulateMishear} /> : null}
       <BottomNav active={route.name} lang={lang} onMic={() => startVoice()} />
 
       {flow.mode === 'review' ? (

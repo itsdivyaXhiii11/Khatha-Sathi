@@ -1,3 +1,6 @@
+import Dashboard from '../components/Dashboard.jsx';
+import Passport from '../components/Passport.jsx';
+import PilotMetrics from '../components/PilotMetrics.jsx';
 import React, { useMemo } from 'react';
 import {
   Download, FileJson, ShieldCheck, ShieldAlert, Lock, RotateCcw, Type, FlaskConical, ChevronRight, Volume2, HandCoins
@@ -144,6 +147,12 @@ export default function Reports({ lang }) {
           <span className="small chain-card__cta">{t(lang, 'audit.open')} <ChevronRight size={14} /></span>
         </div>
       </button>
+
+      <Dashboard lang={lang} />
+
+      <Passport lang={lang} />
+
+      <PilotMetrics lang={lang} />
 
       <section className="report-actions">
         <button type="button" className="report-action" onClick={csv}>
