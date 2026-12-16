@@ -401,9 +401,18 @@ export function AppProvider({ children }) {
       if (!customer) return null;
       const channel = settings.receiptChannel || 'whatsapp';
       const shop = settings.shopName || '—';
-      const body = `Rs ${amount} udhaar added by ${shop}`;
+      const row = (ledgerRef.current.getBalances() || []).find((r) => r.customerId === customerId);
+      const balance = row ? Math.max(Number(row.balance) || 0, 0) : null;
+      const when = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      const body = [
+        `${shop} — ${customer.name} ji`,
+        `₹${Number(amount).toLocaleString('en-IN')} udhaar added.`,
+        balance != null ? `Total balance: ₹${balance.toLocaleString('en-IN')}.` : null,
+        `Date: ${when}.`,
+        'Dhanyavaad!'
+      ].filter(Boolean).join(' ').slice(0, 500);
       const ev = ledgerRef.current.append('message', {
-        customerId, channel, body, status: 'queued', source: 'receipt'
+        customerId, channel, body, status: 'queued', source: 'receipt', purpose: 'receipt'
       });
       const entry = { at: Date.now(), action: 'receipt-queued', customerId, channel, messageId: ev.id, body };
       setSettings((prev) => ({
@@ -420,7 +429,7 @@ export function AppProvider({ children }) {
             ledgerRef.current.append('message', {
               customerId, channel, body,
               status: res.delivered ? 'sent' : 'failed',
-              source: 'receipt-delivery',
+              source: 'receipt-delivery', purpose: 'receipt',
               ...(res.providerId ? { externalRef: String(res.providerId).slice(0, 80) } : {})
             });
             setSettings((prev) => ({
@@ -438,6 +447,49 @@ export function AppProvider({ children }) {
       return ev;
     } catch {
       return null;
+    }
+  }, [settings]);
+
+  /**
+   * Send one WhatsApp/SMS message to a customer through the relay and record the
+   * real outcome (queued → sent/failed). Used by the notification centre composer
+   * and available to any screen. Never throws.
+   */
+  const sendWhatsAppMessage = useCallback(async ({ customerId, body, purpose = 'receipt', channel = 'whatsapp' }) => {
+    try {
+      if (!ledgerRef.current) return { queued: false, delivered: false, error: 'ledger-missing' };
+      const customer = ledgerRef.current.getCustomers().find((c) => c.id === customerId);
+      if (!customer) return { queued: false, delivered: false, error: 'customer-missing' };
+      const text = String(body || '').trim().slice(0, 500);
+      if (!text) return { queued: false, delivered: false, error: 'empty-body' };
+      const safePurpose = ['receipt', 'reminder', 'statement'].includes(purpose) ? purpose : 'receipt';
+      const ev = ledgerRef.current.append('message', {
+        customerId, channel, body: text, status: 'queued',
+        source: safePurpose === 'receipt' ? 'receipt' : 'notification-centre', purpose: safePurpose
+      });
+      if (!customer.phone) return { queued: true, delivered: false, skipped: true, messageId: ev.id };
+      const res = await deliverReceipt(settings, { to: customer.phone, body: text, channel });
+      if (res.skipped) return { queued: true, delivered: false, skipped: true, messageId: ev.id };
+      try {
+        ledgerRef.current.append('message', {
+          customerId, channel, body: text,
+          status: res.delivered ? 'sent' : 'failed',
+          source: 'receipt-delivery', purpose: safePurpose,
+          ...(res.providerId ? { externalRef: String(res.providerId).slice(0, 80) } : {})
+        });
+        setSettings((prev) => ({
+          ...prev,
+          consentLog: [...(prev.consentLog || []).slice(-59), {
+            at: Date.now(),
+            action: res.delivered ? 'message-sent' : 'message-failed',
+            customerId, channel, messageId: ev.id, body: text, purpose: safePurpose,
+            note: res.delivered ? (res.providerId || '') : (res.error || '')
+          }]
+        }));
+      } catch { /* delivery outcome must never break the ledger */ }
+      return { queued: true, delivered: Boolean(res.delivered), error: res.error || null, messageId: ev.id };
+    } catch (error) {
+      return { queued: false, delivered: false, error: String(error?.message || error) };
     }
   }, [settings]);
 
@@ -647,6 +699,7 @@ export function AppProvider({ children }) {
     exportJSON,
     toCSV,
     sendReceipt,
+    sendWhatsAppMessage,
     disputeEvent,
     resolveDispute,
     getOpenDisputes,

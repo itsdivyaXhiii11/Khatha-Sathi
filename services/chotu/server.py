@@ -30,10 +30,11 @@ import requests
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from engine import ChotuEngine
+from paytm_mcp import PaytmMCP, PaytmMCPError
 from wakeword import WakeWordDetector
 from paths import (
     DATA_DIR,
@@ -89,6 +90,24 @@ _sessions: dict[str, dict[str, Any]] = {}
 _ledger_lock = threading.Lock()
 _voice_lock = threading.Lock()
 _wake_detector = WakeWordDetector(WAKE_MODEL_PATH)
+# Paytm MCP (official remote server over OAuth). Kept warm by a background
+# thread started on app startup; tools are only called after confirmation.
+paytm = PaytmMCP()
+
+
+@app.on_event("startup")
+def _startup_paytm() -> None:
+    paytm.start()
+
+
+@app.on_event("shutdown")
+def _shutdown_paytm() -> None:
+    paytm.stop()
+
+
+class PaytmCallBody(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    arguments: dict[str, Any] = Field(default_factory=dict)
 
 
 class ChatBody(BaseModel):
@@ -306,6 +325,10 @@ def _new_session(session_id: str, language: str) -> dict:
         language=language,
         write_callback=write_callback,
         read_callback=read_callback,
+        paytm_status=paytm.status,
+        paytm_tools=paytm.tools,
+        paytm_call=paytm.call_tool,
+        paytm_auth=paytm.authorize_url,
     )
     # Opening the local Chotu screen (including a wake-phrase navigation) is an explicit
     # activation. The engine stays asleep only in its standalone demo/CLI.
@@ -412,10 +435,95 @@ def health():
             "speaker_model": SPEAKER_MODEL_DIR.is_dir(),
             "voice_profile": OWNER_PROFILE.is_file(),
             "wake_word": _wake_detector.status()["configured"],
+            "paytm_mcp": True,
         },
+        "paytm": paytm.status(),
         "privacy": "local companion only; no ledger is persisted by this service",
         "port": 8790,
     }
+
+
+# ------------------------------------------------------------------- Paytm MCP
+@app.get("/api/paytm/status")
+def paytm_status():
+    return paytm.status()
+
+
+@app.post("/api/paytm/connect")
+def paytm_connect():
+    try:
+        return paytm.authorize_url()
+    except PaytmMCPError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not reach Paytm: {type(exc).__name__}") from exc
+
+
+@app.get("/api/paytm/callback", response_class=HTMLResponse)
+def paytm_callback(code: str | None = None, state: str | None = None, error: str | None = None, error_description: str | None = None):
+    if error:
+        detail = (error_description or error)[:200]
+        return HTMLResponse(_callback_page(False, f"Paytm login was cancelled or refused: {detail}"), status_code=400)
+    if not code or not state:
+        return HTMLResponse(_callback_page(False, "Paytm did not return a login code."), status_code=400)
+    try:
+        paytm.complete_authorization(code, state)
+        paytm.connect()
+    except PaytmMCPError as exc:
+        return HTMLResponse(_callback_page(False, str(exc)), status_code=400)
+    except Exception as exc:
+        return HTMLResponse(_callback_page(False, f"Could not finish connecting Paytm ({type(exc).__name__})."), status_code=502)
+    return HTMLResponse(_callback_page(True, "Paytm is connected. Chotu is now active — you can close this tab and return to Khatha-Sathi."))
+
+
+def _callback_page(ok: bool, message: str) -> str:
+    safe = (message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    colour = "#1f8a4c" if ok else "#b42318"
+    title = "Paytm connected" if ok else "Paytm not connected"
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>
+<style>body{{font-family:system-ui,-apple-system,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f7f2;color:#17231a}}
+.card{{max-width:420px;margin:24px;padding:28px;border-radius:18px;background:#fff;box-shadow:0 12px 34px rgba(20,50,25,.12);text-align:center}}
+h1{{margin:0 0 10px;font-size:20px;color:{colour}}}p{{margin:0 0 14px;line-height:1.5}}a{{color:#1f6f3f}}</style>
+</head><body><main class="card"><h1>{title}</h1><p>{safe}</p>
+<p><a href="http://localhost:3000/settings">Back to Khatha-Sathi Settings</a></p></main>
+<script>try{{if({str(ok).lower()}){{window.setTimeout(function(){{window.close();}},2500);}}}}catch(e){{}}</script>
+</body></html>"""
+
+
+@app.get("/api/paytm/tools")
+def paytm_tools():
+    try:
+        return {"ok": True, "tools": paytm.tools()}
+    except PaytmMCPError as exc:
+        raise HTTPException(status_code=409 if exc.needs_login else 502, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not reach Paytm: {type(exc).__name__}") from exc
+
+
+@app.post("/api/paytm/tools/call")
+def paytm_call_tool(body: PaytmCallBody):
+    try:
+        return {"ok": True, "result": paytm.call_tool(body.name, body.arguments)}
+    except PaytmMCPError as exc:
+        raise HTTPException(status_code=409 if exc.needs_login else 502, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not reach Paytm: {type(exc).__name__}") from exc
+
+
+@app.post("/api/paytm/disconnect")
+def paytm_disconnect():
+    return paytm.disconnect()
+
+
+@app.post("/api/paytm/refresh")
+def paytm_refresh():
+    try:
+        return {"ok": True, **paytm.connect()}
+    except PaytmMCPError as exc:
+        raise HTTPException(status_code=409 if exc.needs_login else 502, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not reach Paytm: {type(exc).__name__}") from exc
 
 
 @app.post("/api/chat")

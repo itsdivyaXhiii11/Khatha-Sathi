@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { ArrowLeft, Lock, Download, Upload, Shield, Trash2, Plus, X, FileJson, FileSpreadsheet, KeyRound, Mic, UserCog, MessageSquareText, Bot, RefreshCw, Gauge, GraduationCap } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Lock, Download, Upload, Shield, Trash2, Plus, X, FileJson, FileSpreadsheet, KeyRound, Mic, UserCog, MessageSquareText, Bot, RefreshCw, Gauge, GraduationCap, Wallet, MessageCircle } from 'lucide-react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
 import { feedback } from '../lib/feedback.js';
@@ -13,8 +13,13 @@ import { navigate } from '../lib/router.js';
 import { createBackup, unwrapBackup } from '../lib/backup.js';
 import { createLedger } from '../../ledger/api.js';
 import { resolveName, coreName } from '../lib/credit.js';
-import { DEFAULT_CHOTU_ENDPOINT, chotuHealth } from '../lib/chotu.js';
+import {
+  DEFAULT_CHOTU_ENDPOINT, chotuHealth, chotuPaytmStatus, chotuPaytmConnect,
+  chotuPaytmDisconnect, chotuPaytmTools
+} from '../lib/chotu.js';
 import { wakePhraseSupported } from '../lib/wake.js';
+import { receiptRelayHealth } from '../lib/receiptDelivery.js';
+import { waLink } from '../lib/statement.js';
 
 function download(filename, content, type) {
   const blob = new Blob([content], { type });
@@ -37,6 +42,10 @@ export default function Settings({ lang }) {
   const [speakerPhrase, setSpeakerPhrase] = useState('');
   const [chotuEndpointDraft, setChotuEndpointDraft] = useState(settings.chotuEndpoint || DEFAULT_CHOTU_ENDPOINT);
   const [chotuStatus, setChotuStatus] = useState(null);
+  const [paytmStatus, setPaytmStatus] = useState(null);
+  const [paytmTools, setPaytmTools] = useState([]);
+  const [paytmBusy, setPaytmBusy] = useState(false);
+  const paytmPollRef = useRef(null);
   const [llmEndpointDraft, setLlmEndpointDraft] = useState(settings.llmEndpoint || '');
   // Phase 13 — credit rules + Learn Your Shop
   const [termsDays, setTermsDays] = useState(String(creditConfig.termsDays));
@@ -51,6 +60,7 @@ export default function Settings({ lang }) {
   const [syncShopDraft, setSyncShopDraft] = useState(settings.syncShopId || '');
   const [syncBusy, setSyncBusy] = useState(false);
   const [drainBusy, setDrainBusy] = useState(false);
+  const [relayHealth, setRelayHealth] = useState(null);
 
   const savePin = async () => {
     if (!/^\d{4}$/.test(pin) || pin !== pin2) {
@@ -315,6 +325,104 @@ export default function Settings({ lang }) {
     }
   };
 
+  const checkReceiptRelay = async () => {
+    setRelayHealth({ checking: true });
+    const result = await receiptRelayHealth(settings);
+    setRelayHealth(result);
+    feedback.tap();
+  };
+
+  const relayLabel = (() => {
+    if (!relayHealth) return '';
+    if (relayHealth.checking) return t(lang, 'receipts.relayChecking');
+    if (!relayHealth.ok) return t(lang, 'receipts.relayUnreachable');
+    if (!relayHealth.configured) return t(lang, 'receipts.relayMissing');
+    const channels = [relayHealth.whatsapp ? 'WhatsApp' : null, relayHealth.sms ? 'SMS' : null].filter(Boolean).join(' + ');
+    return t(lang, 'receipts.relayReady', { channels });
+  })();
+  const customerPhone = (customerId) => customers.find((c) => c.id === customerId)?.phone || '';
+
+  /* ---- Paytm MCP status + OAuth connect (handled by the local Chotu service) ---- */
+  const loadPaytm = async ({ withTools = false } = {}) => {
+    try {
+      const status = await chotuPaytmStatus(settings);
+      setPaytmStatus(status);
+      if (withTools && status.active) {
+        const result = await chotuPaytmTools(settings).catch(() => ({ tools: [] }));
+        setPaytmTools(Array.isArray(result.tools) ? result.tools : []);
+      }
+      return status;
+    } catch {
+      setPaytmStatus({ offline: true });
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    if (!settings.chotuEnabled) return undefined;
+    let cancelled = false;
+    chotuPaytmStatus(settings)
+      .then((status) => {
+        if (cancelled) return;
+        setPaytmStatus(status);
+        if (status.active) {
+          chotuPaytmTools(settings).then((result) => {
+            if (!cancelled) setPaytmTools(Array.isArray(result.tools) ? result.tools : []);
+          }).catch(() => {});
+        }
+      })
+      .catch(() => { if (!cancelled) setPaytmStatus({ offline: true }); });
+    return () => {
+      cancelled = true;
+      if (paytmPollRef.current) { clearInterval(paytmPollRef.current); paytmPollRef.current = null; }
+    };
+  }, [settings.chotuEnabled, settings.chotuEndpoint]);
+
+  const connectPaytm = async () => {
+    if (paytmBusy) return;
+    setPaytmBusy(true);
+    try {
+      const auth = await chotuPaytmConnect(settings);
+      if (!auth?.auth_url) throw new Error(t(lang, 'settings.paytmError'));
+      window.open(auth.auth_url, '_blank', 'noopener,noreferrer');
+      feedback.tap();
+      notify(t(lang, 'settings.paytmOpening'), 'ok');
+      if (paytmPollRef.current) clearInterval(paytmPollRef.current);
+      let tries = 0;
+      paytmPollRef.current = setInterval(async () => {
+        tries += 1;
+        const status = await loadPaytm();
+        if (status?.active) {
+          clearInterval(paytmPollRef.current); paytmPollRef.current = null;
+          loadPaytm({ withTools: true });
+          feedback.success();
+          notify(t(lang, 'settings.paytmConnected'), 'ok');
+        } else if (tries >= 60) {
+          clearInterval(paytmPollRef.current); paytmPollRef.current = null;
+        }
+      }, 3000);
+    } catch (error) {
+      feedback.error();
+      notify(`${t(lang, 'settings.paytmError')}: ${error?.message || ''}`.trim(), 'error');
+    } finally {
+      setPaytmBusy(false);
+    }
+  };
+
+  const disconnectPaytm = async () => {
+    setPaytmBusy(true);
+    try {
+      await chotuPaytmDisconnect(settings);
+      setPaytmTools([]);
+      await loadPaytm();
+      feedback.tap();
+    } catch {
+      feedback.error();
+    } finally {
+      setPaytmBusy(false);
+    }
+  };
+
   const messages = getMessages();
   const consentLog = settings.consentLog || [];
 
@@ -425,6 +533,53 @@ export default function Settings({ lang }) {
               </button>
             </div>
             <p className="tiny muted">{t(lang, 'settings.chotuPrivacy')}</p>
+
+            <div className="paytm-card">
+              <h3><Wallet size={16} /> {t(lang, 'settings.paytmTitle')}</h3>
+              <p className="small muted">{t(lang, 'settings.paytmHint')}</p>
+              <p className={`small ${paytmStatus?.active ? 'chotu-settings__ok' : 'chotu-settings__error'}`}>
+                {!paytmStatus
+                  ? t(lang, 'settings.paytmChecking')
+                  : paytmStatus.offline
+                    ? t(lang, 'settings.paytmOffline')
+                    : paytmStatus.active
+                      ? t(lang, 'settings.paytmActive')
+                      : paytmStatus.connected
+                        ? t(lang, 'settings.paytmInactive')
+                        : t(lang, 'settings.paytmNeedsLogin')}
+              </p>
+              {paytmStatus?.active && paytmStatus.account ? (
+                <p className="small muted">{t(lang, 'settings.paytmAccount', { account: paytmStatus.account })}</p>
+              ) : null}
+              {paytmStatus?.active && paytmStatus.tool_count ? (
+                <p className="small muted">{t(lang, 'settings.paytmToolsCount', { count: paytmStatus.tool_count })}</p>
+              ) : null}
+              {paytmStatus?.last_error && !paytmStatus.active ? (
+                <p className="tiny muted">{paytmStatus.last_error}</p>
+              ) : null}
+              <div className="chotu-settings__row">
+                {!paytmStatus?.active ? (
+                  <button type="button" className="btn btn--primary btn--sm" onClick={connectPaytm} disabled={paytmBusy || paytmStatus?.offline}>
+                    <Wallet size={15} /> {paytmBusy ? t(lang, 'settings.paytmOpening') : t(lang, 'settings.paytmConnect')}
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" className="btn btn--secondary btn--sm" onClick={() => loadPaytm({ withTools: true })} disabled={paytmBusy}>
+                      <RefreshCw size={15} /> {t(lang, 'settings.paytmRefresh')}
+                    </button>
+                    <button type="button" className="btn btn--secondary btn--sm" onClick={disconnectPaytm} disabled={paytmBusy}>
+                      {t(lang, 'settings.paytmDisconnect')}
+                    </button>
+                  </>
+                )}
+              </div>
+              {paytmStatus?.active && paytmTools.length ? (
+                <p className="tiny muted">
+                  {t(lang, 'settings.paytmToolsLabel')}: {paytmTools.map((tool) => tool.name).join(', ')}
+                </p>
+              ) : null}
+              <p className="tiny muted">{t(lang, 'settings.paytmCallbackNote', { url: paytmStatus?.callback_url || 'http://localhost:8790/api/paytm/callback' })}</p>
+            </div>
           </>
         ) : null}
       </section>
@@ -532,9 +687,17 @@ export default function Settings({ lang }) {
           onBlur={(e) => updateSettings({ receiptRelayEndpoint: e.target.value.trim().replace(/\/+$/, '') })}
         />
         <p className="small muted">{t(lang, 'settings.receiptRelayHint')}</p>
-        <Button type="button" variant="secondary" icon={RefreshCw} onClick={runDrainReceipts} disabled={drainBusy}>
-          {t(lang, 'receipts.sendQueued')}
-        </Button>
+        <div className="chotu-settings__row">
+          <Button type="button" variant="secondary" icon={RefreshCw} onClick={runDrainReceipts} disabled={drainBusy}>
+            {t(lang, 'receipts.sendQueued')}
+          </Button>
+          <Button type="button" variant="secondary" icon={MessageCircle} onClick={checkReceiptRelay} disabled={relayHealth?.checking}>
+            {t(lang, 'receipts.checkRelay')}
+          </Button>
+        </div>
+        {relayLabel ? (
+          <p className={`small ${relayHealth?.ok && relayHealth?.configured ? 'chotu-settings__ok' : 'chotu-settings__error'}`}>{relayLabel}</p>
+        ) : null}
         <p className="small muted">{t(lang, 'receipts.log')}</p>
         {messages.length === 0 ? (
           <p className="small muted">{t(lang, 'receipts.noMessages')}</p>
@@ -542,8 +705,20 @@ export default function Settings({ lang }) {
           <ul className="history-list">
             {messages.slice().reverse().slice(0, 8).map((m) => (
               <li key={m.eventId} className="history-row">
-                <div><strong>{m.channel === 'whatsapp' ? t(lang, 'receipts.whatsapp') : t(lang, 'receipts.sms')}</strong><span className="small muted">{new Date(m.at).toLocaleString()}</span></div>
+                <div>
+                  <strong>{m.channel === 'whatsapp' ? t(lang, 'receipts.whatsapp') : t(lang, 'receipts.sms')}</strong>
+                  <span className="small muted"> · {m.status} · {new Date(m.at).toLocaleString()}</span>
+                </div>
                 <span className="small muted">{m.body}</span>
+                <a
+                  className="btn btn--ghost btn--sm"
+                  href={waLink(m.body, customerPhone(m.customerId))}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => feedback.tap()}
+                >
+                  <MessageCircle size={14} /> {t(lang, 'statement.sendWhatsApp')}
+                </a>
               </li>
             ))}
           </ul>

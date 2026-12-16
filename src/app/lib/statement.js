@@ -6,7 +6,9 @@ const MONEY = new Set(['credit', 'payment', 'writeoff']);
 
 /** Strip a phone number to digits for wa.me (Indian numbers: 10 digits -> 91 prefix). */
 export function cleanPhone(value = '') {
-  const digits = String(value).replace(/\D/g, '');
+  let digits = String(value).replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1); // 09876543210
+  if (digits.length === 13 && digits.startsWith('091')) digits = digits.slice(1);
   if (digits.length === 10) return `91${digits}`;
   if (digits.length >= 11 && digits.startsWith('91')) return digits;
   if (digits.length >= 11) return digits;

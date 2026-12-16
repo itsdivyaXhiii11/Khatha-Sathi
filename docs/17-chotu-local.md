@@ -154,8 +154,43 @@ sent by the browser. If the data is insufficient, it says so.
 | `POST /api/wakeword/detect` | Score a 16 kHz PCM16 chunk for the wake phrase (not stored) |
 | `POST /api/voice/verify` | ECAPA voice match score |
 | `POST /api/voice/enroll` | Average at least three local voice samples into a new profile |
+| `GET /api/paytm/status` | Paytm MCP status: active, account, tool count, token expiry (no secrets) |
+| `POST /api/paytm/connect` | Start Paytm OAuth 2.0 login; returns the Paytm `auth_url` |
+| `GET /api/paytm/callback` | OAuth redirect target; saves tokens, initializes MCP and lists tools |
+| `POST /api/paytm/refresh` | Re-initialize the MCP session and refresh the tool list |
+| `POST /api/paytm/disconnect` | Forget the stored Paytm tokens |
+| `GET /api/paytm/tools` | Tool names, descriptions and input schemas from Paytm |
+| `POST /api/paytm/tools/call` | Call one Paytm tool `{ name, arguments }` |
 
 The server only allows CORS from `localhost`, `127.0.0.1` and `[::1]`.
+
+## Paytm MCP (active connection)
+
+Chotu connects to the official Paytm MCP server at `https://mcp.paytmpayments.com/mcp`
+using OAuth 2.0 (dynamic client registration + authorization code + PKCE + refresh).
+Everything runs inside this local service:
+
+1. Settings → Chotu assistant → **Paytm MCP → Connect Paytm** opens Paytm's login page.
+2. Log in with the Paytm merchant account and authorize. Paytm redirects to
+   `http://localhost:8790/api/paytm/callback`, which saves the token in
+   `.local/chotu/paytm_mcp.json` and initializes the MCP session.
+3. A background keepalive thread starts with the service: it refreshes the access token
+   when it is close to expiry and re-lists tools periodically so the session stays
+   **active** (`GET /health` → `paytm.active: true`).
+4. Once active, ask Chotu (typed or spoken): *“Paytm status”*, *“Paytm tools”*,
+   *“Ramesh ke liye 500 ka Paytm payment link banao”*, *“Paytm order ORD… ka status”*,
+   *“Paytm refunds”*, *“Paytm settlements”*. Payment-link creation always asks for
+   confirmation before calling Paytm.
+
+The browser never receives Paytm tokens; it gets only the authorization URL and status.
+Tool calls are limited to the tool names the server reports. Nothing is sent to Paytm
+until the shopkeeper confirms. If the login expires and no refresh token was issued,
+the Paytm card in Settings says so and Connect starts a fresh login.
+
+Environment (all optional, see `services/chotu/.env.example`):
+`PAYTM_MCP_URL`, `PAYTM_MCP_CALLBACK_URL`, `PAYTM_MCP_SCOPES`,
+`PAYTM_MCP_AUTO_CONNECT` (default `true`), `PAYTM_MCP_KEEPALIVE_SECONDS` (default 300).
+If the app is opened on another port, add its origin to `CHOTU_CORS_ORIGINS`.
 
 ## Verification performed
 

@@ -160,6 +160,18 @@
 .chotu-settings__row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .chotu-settings__ok { margin: 0; color: var(--green-700); }
 .chotu-settings__error { margin: 0; color: var(--red-700); }
+.paytm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.paytm-card h3 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: var(--text-md); }
+.paytm-card p { margin: 0; }
 @media (max-width: 480px) {
   .chotu-voice-row { align-items: flex-start; flex-direction: column; }
   .chotu-voice-actions { justify-content: flex-start; }

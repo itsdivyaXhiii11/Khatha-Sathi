@@ -33,6 +33,7 @@ Intent = Literal[
     "confirm",
     "cancel",
     "correct",
+    "paytm",
     "clarify",
     "unknown",
 ]
@@ -51,6 +52,9 @@ class ParsedCommand(BaseModel):
     date_reference: str | None = None
     requested_metrics: list[str] = Field(default_factory=list)
     correction: str | dict | None = None
+    paytm_action: str | None = None
+    order_id: str | None = None
+    amount: float | None = Field(default=None, ge=0)
     reply: str
     requires_confirmation: bool = False
 
@@ -136,6 +140,27 @@ Command is missing required information.
 10. unknown
 Command is unrelated or cannot be understood.
 
+11. paytm
+Shopkeeper asks about Paytm payments, payment links, orders,
+refunds or settlements. Set paytm_action to one of:
+- "status": is Paytm connected / active?
+- "tools": what can Paytm do?
+- "create_payment_link": make a payment link. Also fill
+  amount and customer_name when the shopkeeper gave them.
+- "order_status": check a Paytm order. Put the order id in order_id.
+- "refunds": list refunds.
+- "settlements": list settlements.
+- "help": how to use Paytm.
+Examples:
+"Paytm payment link banao Ramesh ke liye 500 ka"
+  -> intent paytm, paytm_action create_payment_link, amount 500, customer_name Ramesh
+"Paytm order ORD20260318002 ka status kya hai?"
+  -> intent paytm, paytm_action order_status, order_id ORD20260318002
+"Paytm settlement dikhao"
+  -> intent paytm, paytm_action settlements
+"Paytm connect hai kya?"
+  -> intent paytm, paytm_action status
+
 MULTI-CUSTOMER INTELLIGENCE:
 If multiple customers appear in one command,
 extract each customer separately into entries.
@@ -173,6 +198,9 @@ customer_name
 date_reference
 requested_metrics
 correction
+paytm_action
+order_id
+amount
 reply
 requires_confirmation
 

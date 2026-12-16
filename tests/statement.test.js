@@ -55,6 +55,7 @@ test('cleanPhone: Indian numbers', () => {
   assert.equal(cleanPhone('+91 98765 43210'), '919876543210');
   assert.equal(cleanPhone('9812345678'), '919812345678');
   assert.equal(cleanPhone('123'), '');
+  assert.equal(cleanPhone('09876543210'), '919876543210');
 });
 
 test('waLink: with phone and without', () => {

@@ -40,3 +40,14 @@ backlog was never retried. Now:
   without a customer phone number, receipts stay `queued` and the button
   reports sent/failed/skipped honestly. Provider keys remain a `needs-human`
   signup; nothing is faked.
+- **Check relay** in Settings → Receipts asks the relay `/health` whether
+  WhatsApp/SMS keys are configured, so "nothing sends" has a visible reason.
+- Business-initiated WhatsApp messages (outside Meta's 24-hour reply window)
+  need an approved template. Set `WHATSAPP_TEMPLATE_NAME` and
+  `WHATSAPP_TEMPLATE_LANG` on the relay; the receipt text is sent as the single
+  body parameter (`{{1}}`). Without a template the relay sends plain text,
+  which works while the customer has an open conversation.
+- Every receipt row in Settings has a **Send via WhatsApp** link (`wa.me` with
+  the receipt text) as a manual fallback; receipts now include the customer
+  name, amount, total balance and date. Phone numbers with a leading `0` or
+  `+91` are normalised before sending.

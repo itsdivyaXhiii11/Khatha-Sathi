@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { deliverReceipt, receiptRelayEndpoint } from '../src/app/lib/receiptDelivery.js';
+import { deliverReceipt, receiptRelayEndpoint, receiptRelayHealth } from '../src/app/lib/receiptDelivery.js';
 
 const okResponse = (data) => ({ ok: true, status: 200, json: async () => data });
 
@@ -53,4 +53,32 @@ test('receipt delivery: relay errors and network failures never throw', async ()
 test('receipt relay endpoint resolution trims trailing slashes', () => {
   assert.equal(receiptRelayEndpoint({ receiptRelayEndpoint: 'http://r:8787///' }), 'http://r:8787');
   assert.equal(receiptRelayEndpoint({}), '');
+});
+
+test('receipt relay health reports configured channels and never throws', async () => {
+  const settings = { receiptRelayEndpoint: 'http://localhost:8787' };
+  const ready = await receiptRelayHealth(settings, {
+    fetchImpl: async (url) => {
+      assert.equal(url, 'http://localhost:8787/health');
+      return okResponse({ ok: true, receipts: { whatsapp: true, sms: false, whatsappTemplate: 'receipt_update' } });
+    }
+  });
+  assert.equal(ready.ok, true);
+  assert.equal(ready.configured, true);
+  assert.equal(ready.whatsapp, true);
+  assert.equal(ready.whatsappTemplate, 'receipt_update');
+
+  const missing = await receiptRelayHealth(settings, {
+    fetchImpl: async () => okResponse({ ok: true, receipts: { whatsapp: false, sms: false } })
+  });
+  assert.equal(missing.ok, true);
+  assert.equal(missing.configured, false);
+
+  const down = await receiptRelayHealth(settings, { fetchImpl: async () => { throw new Error('ECONNREFUSED'); } });
+  assert.equal(down.ok, false);
+  assert.match(down.error, /ECONNREFUSED/);
+
+  const none = await receiptRelayHealth({}, { fetchImpl: async () => { throw new Error('should not fetch'); } });
+  assert.equal(none.ok, false);
+  assert.equal(none.error, 'no-relay');
 });

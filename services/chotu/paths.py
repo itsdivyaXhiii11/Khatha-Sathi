@@ -19,3 +19,5 @@ OWNER_PROFILE = VOICE_PROFILES / "owner_profile.pt"
 SPEAKER_MODEL_DIR = DATA_DIR / "pretrained_models" / "spkrec-ecapa-voxceleb"
 WAKE_DIR = DATA_DIR / "wake"
 WAKE_MODEL_PATH = WAKE_DIR / "hey_chotu.onnx"
+# Paytm MCP OAuth client registration + tokens (private, git-ignored).
+PAYTM_MCP_FILE = Path(os.environ.get("PAYTM_MCP_TOKEN_FILE") or (DATA_DIR / "paytm_mcp.json"))

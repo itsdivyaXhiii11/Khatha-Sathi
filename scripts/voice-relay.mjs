@@ -28,8 +28,23 @@ const LLM_MODEL = String(process.env.LLM_MODEL || '').trim();
 const WHATSAPP_TOKEN = String(process.env.WHATSAPP_TOKEN || '').trim();
 const WHATSAPP_PHONE_ID = String(process.env.WHATSAPP_PHONE_ID || '').trim();
 const WHATSAPP_BASE_URL = String(process.env.WHATSAPP_BASE_URL || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+// Optional template for business-initiated WhatsApp messages (outside the 24h
+// customer-service window Meta requires an approved template). Leave empty to
+// send plain text inside an open conversation.
+const WHATSAPP_TEMPLATE_NAME = String(process.env.WHATSAPP_TEMPLATE_NAME || '').trim();
+const WHATSAPP_TEMPLATE_LANG = String(process.env.WHATSAPP_TEMPLATE_LANG || 'en').trim();
 const SMS_API_KEY = String(process.env.SMS_API_KEY || '').trim();
 const SMS_BASE_URL = String(process.env.SMS_BASE_URL || '').replace(/\/+$/, '');
+
+/** Normalise an Indian mobile number to WhatsApp's digits-only international form. */
+function normalisePhone(raw) {
+  let to = String(raw || '').replace(/[^\d+]/g, '');
+  if (to.startsWith('+')) to = to.slice(1);
+  if (to.length === 11 && to.startsWith('0')) to = to.slice(1); // 09876543210 -> 9876543210
+  if (to.length === 10) to = `91${to}`;
+  if (to.length === 13 && to.startsWith('091')) to = to.slice(1);
+  return /^\d{10,15}$/.test(to) ? to : '';
+}
 const STT_URL = 'wss://api.vachana.ai/stt/v3/stream';
 const TTS_URL = 'https://api.vachana.ai/api/v1/tts/inference';
 const LANGUAGES = new Set(['hi-IN', 'kn-IN', 'en-IN', 'indic-auto']);
@@ -79,6 +94,7 @@ const server = http.createServer(async (req, res) => {
       llm: Boolean(LLM_KEY && LLM_MODEL),
       receipts: {
         whatsapp: Boolean(WHATSAPP_TOKEN && WHATSAPP_PHONE_ID),
+        whatsappTemplate: WHATSAPP_TEMPLATE_NAME || null,
         sms: Boolean(SMS_API_KEY && SMS_BASE_URL)
       }
     }));
@@ -123,14 +139,12 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/receipt/send' && req.method === 'POST') {
     try {
-      const payload = JSON.parse(await readBody(req, 16_000) || '{}');
+      const payload = JSON.parse(await readBody(req, 32_000) || '{}');
       const channel = String(payload.channel || 'whatsapp').toLowerCase();
       const body = String(payload.body || '').trim();
-      let to = String(payload.to || '').replace(/[^\d+]/g, '');
       if (!body || body.length > 1000) throw new Error('bad body');
-      if (to.startsWith('+')) to = to.slice(1);
-      if (!/^\d{10,15}$/.test(to)) throw new Error('bad phone number');
-      if (to.length === 10) to = `91${to}`; // Indian numbers are the pilot scope
+      const to = normalisePhone(payload.to);
+      if (!to) throw new Error('bad phone number');
 
       if (channel === 'whatsapp') {
         if (!WHATSAPP_TOKEN || !WHATSAPP_PHONE_ID) {
@@ -138,25 +152,46 @@ const server = http.createServer(async (req, res) => {
           res.end(JSON.stringify({ error: 'WHATSAPP_TOKEN/WHATSAPP_PHONE_ID are not set' }));
           return;
         }
-        const upstream = await fetch(`${WHATSAPP_BASE_URL}/${WHATSAPP_PHONE_ID}/messages`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${WHATSAPP_TOKEN}` },
-          body: JSON.stringify({
+        const template = payload.template && typeof payload.template === 'object' ? payload.template : {};
+        const templateName = String(template.name || WHATSAPP_TEMPLATE_NAME || '').trim();
+        const templateLang = String(template.language || WHATSAPP_TEMPLATE_LANG || 'en').trim();
+        const params = Array.isArray(template.params) ? template.params : Array.isArray(payload.params) ? payload.params : [body];
+        let message;
+        if (templateName) {
+          message = {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to,
+            type: 'template',
+            template: {
+              name: templateName,
+              language: { code: templateLang },
+              ...(params.length ? { components: [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text: String(text).slice(0, 1000) })) }] } : {})
+            }
+          };
+        } else {
+          message = {
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
             to,
             type: 'text',
             text: { body }
-          })
+          };
+        }
+        const upstream = await fetch(`${WHATSAPP_BASE_URL}/${WHATSAPP_PHONE_ID}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+          body: JSON.stringify(message)
         });
         const data = await upstream.json().catch(() => ({}));
         if (!upstream.ok) {
+          const detail = data?.error?.message || JSON.stringify(data).slice(0, 300);
           res.writeHead(upstream.status, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'whatsapp send failed', detail: JSON.stringify(data).slice(0, 300) }));
+          res.end(JSON.stringify({ error: 'whatsapp send failed', detail }));
           return;
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, channel, providerId: data?.messages?.[0]?.id || null }));
+        res.end(JSON.stringify({ ok: true, channel, mode: templateName ? 'template' : 'text', providerId: data?.messages?.[0]?.id || null }));
         return;
       }
 

@@ -40,11 +40,40 @@ export async function deliverReceipt(settings = {}, { to, body, channel = 'whats
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || data?.ok !== true) {
-      return { delivered: false, error: data?.error || `HTTP ${response.status}` };
+      const detail = data?.detail ? `: ${String(data.detail).slice(0, 160)}` : '';
+      return { delivered: false, error: `${data?.error || `HTTP ${response.status}`}${detail}` };
     }
-    return { delivered: true, providerId: data.providerId || null };
+    return { delivered: true, providerId: data.providerId || null, ...(data.mode ? { mode: data.mode } : {}) };
   } catch (err) {
     return { delivered: false, error: err?.name === 'AbortError' ? 'timeout' : String(err?.message || err) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Ask the relay whether WhatsApp/SMS delivery is ready (keys configured).
+ * Never throws; returns `{ok:false, error}` when the relay is unreachable.
+ */
+export async function receiptRelayHealth(settings = {}, { timeoutMs = 4_000, fetchImpl = fetch } = {}) {
+  const base = receiptRelayEndpoint(settings);
+  if (!base) return { ok: false, configured: false, error: 'no-relay' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(`${base}/health`, { signal: controller.signal });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data?.ok !== true) return { ok: false, configured: false, error: `HTTP ${response.status}` };
+    const receipts = data.receipts || {};
+    return {
+      ok: true,
+      configured: Boolean(receipts.whatsapp || receipts.sms),
+      whatsapp: Boolean(receipts.whatsapp),
+      sms: Boolean(receipts.sms),
+      whatsappTemplate: receipts.whatsappTemplate || null
+    };
+  } catch (err) {
+    return { ok: false, configured: false, error: err?.name === 'AbortError' ? 'timeout' : String(err?.message || err) };
   } finally {
     clearTimeout(timer);
   }

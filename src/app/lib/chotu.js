@@ -119,6 +119,37 @@ export async function chotuEnrollVoice(settings, blobs) {
   return response.json();
 }
 
+/* ---- Paytm MCP (official Paytm server, OAuth handled by the local service) ---- */
+
+export async function chotuPaytmStatus(settings) {
+  const response = await request(settings, '/api/paytm/status', { timeout: 6_000 });
+  return response.json();
+}
+
+export async function chotuPaytmConnect(settings) {
+  const response = await request(settings, '/api/paytm/connect', { method: 'POST', timeout: 20_000 });
+  return response.json();
+}
+
+export async function chotuPaytmDisconnect(settings) {
+  const response = await request(settings, '/api/paytm/disconnect', { method: 'POST', timeout: 6_000 });
+  return response.json();
+}
+
+export async function chotuPaytmTools(settings) {
+  const response = await request(settings, '/api/paytm/tools', { timeout: 20_000 });
+  return response.json();
+}
+
+export async function chotuPaytmCall(settings, name, args = {}) {
+  const response = await request(settings, '/api/paytm/tools/call', {
+    method: 'POST',
+    body: { name, arguments: args },
+    timeout: 45_000
+  });
+  return response.json();
+}
+
 /** Send only the fields Chotu needs. No notes, transcripts, phone numbers, or receipts. */
 export function ledgerSnapshot(customers = [], events = [], totals = {}) {
   return {
