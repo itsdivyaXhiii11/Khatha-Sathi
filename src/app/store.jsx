@@ -73,19 +73,36 @@ export function AppProvider({ children }) {
   const [locked, setLocked] = useState(() => shouldLockOnLaunch(settings, { demo }));
   const [needsPin, setNeedsPin] = useState(() => shouldLockOnLaunch(settings, { demo }));
   const [storageWarning, setStorageWarning] = useState('');
+  const [pendingWrites, setPendingWrites] = useState(0);
+  const [lastSavedAt, setLastSavedAt] = useState(0);
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
   const pinRef = useRef(null); // in-memory only
+  // Persistence is async (WebCrypto + IDB). Serialize writes so an older snapshot can never
+  // land after a newer one and silently roll the ledger back.
+  const saveQueueRef = useRef(Promise.resolve());
 
-  // Every write reports failure instead of silently losing the latest entries.
-  const persistSnapshot = async (snapshot, pin = null) => {
-    try {
-      return await saveLedgerSnapshot(snapshot, { pin });
-    } catch (error) {
-      setStorageWarning(storageErrorKey(error));
-      return null;
-    }
-  };
+  // Serialize writes and report failures instead of silently losing the latest entries.
+  // pendingWrites/lastSavedAt power the offline queue indicator in the app bar.
+  const persistSnapshot = useCallback((snapshot, pin = null) => {
+    setPendingWrites((count) => count + 1);
+    const write = saveQueueRef.current
+      .catch(() => {})
+      .then(() => saveLedgerSnapshot(snapshot, { pin }))
+      .then((result) => {
+        setLastSavedAt(Date.now());
+        return result;
+      })
+      .catch((error) => {
+        setStorageWarning(storageErrorKey(error));
+        return null;
+      })
+      .finally(() => {
+        setPendingWrites((count) => Math.max(0, count - 1));
+      });
+    saveQueueRef.current = write;
+    return write;
+  }, []);
 
   // Boot: load ledger (encrypted or plain)
   useEffect(() => {
@@ -649,7 +666,8 @@ export function AppProvider({ children }) {
   const lockNow = useCallback(() => {
     if (isPinSet(settings)) {
       setLocked(true);
-      // Drop in-memory ledger when locked so a wrong PIN cannot reveal readable data.
+      // Drop in-memory ledger and PIN when locked so a wrong PIN cannot reveal readable data.
+      pinRef.current = null;
       ledgerRef.current = null;
       setLedger(null);
       setVersion((v) => v + 1);
@@ -674,6 +692,8 @@ export function AppProvider({ children }) {
     version,
     locked,
     storageWarning,
+    pendingWrites,
+    lastSavedAt,
     toast,
     notify,
     balances,
@@ -689,9 +709,9 @@ export function AppProvider({ children }) {
     undo,
     addCustomer,
     updateCustomer,
+    anonymizeCustomer,
     mergeCustomers,
     removeCustomer,
-    anonymizeCustomer,
     restoreCustomer,
     syncBackend,
     sendQueuedReceipts,

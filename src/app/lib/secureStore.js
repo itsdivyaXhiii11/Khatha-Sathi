@@ -79,6 +79,8 @@ export async function saveLedgerSnapshot(snapshot, { pin = null } = {}) {
     }
     await idbSet(PLAIN_KEY, snapshot);
     await idbSet(META_KEY, { encrypted: false, at: Date.now() });
+    // A stale encrypted blob would win on the next load, so remove it when going plain.
+    try { await idbDel(ENC_KEY); } catch { /* ignore */ }
     // keep legacy localStorage in sync only when not encrypted? no - avoid readable duplicate.
     removeLegacyLocal();
     return { encrypted: false };

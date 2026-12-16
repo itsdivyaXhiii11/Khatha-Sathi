@@ -38,6 +38,25 @@ test('dispute: resolving a dispute by confirm closes it', () => {
   assert.equal(ledger.verify().ok, true);
 });
 
+test('dispute: resolving one of two disputes on an entry leaves the other open', () => {
+  const { ledger, customer } = setup();
+  const credit = ledger.append('credit', { customerId: customer.id, amount: 340 });
+  const first = ledger.append('dispute', { targetId: credit.id, reason: 'first' });
+  const second = ledger.append('dispute', { targetId: credit.id, reason: 'second' });
+
+  ledger.append('resolve', { targetId: first.id, action: 'confirm' });
+  const all = ledger.getDisputes();
+  assert.equal(all.find((d) => d.eventId === first.id).disputed, false);
+  assert.equal(all.find((d) => d.eventId === second.id).disputed, true);
+  assert.deepEqual(ledger.getOpenDisputes().map((d) => d.eventId), [second.id]);
+  assert.equal(ledger.isDisputed(credit.id), true);
+
+  ledger.append('resolve', { targetId: second.id, action: 'dismiss' });
+  assert.equal(ledger.getOpenDisputes().length, 0);
+  assert.equal(ledger.isDisputed(credit.id), false);
+  assert.equal(ledger.verify().ok, true);
+});
+
 test('dispute: correcting the disputed entry closes the dispute', () => {
   const { ledger, customer } = setup();
   const credit = ledger.append('credit', { customerId: customer.id, amount: 340 });

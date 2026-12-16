@@ -26,10 +26,15 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
   let recognizer = null;
   let stopped = false;
   let fired = false;
+  let blocked = false;
   let restartTimer = null;
 
   const start = () => {
-    if (!supported || stopped) return false;
+    if (!supported) return false;
+    // Re-arming is allowed after a block/stop (e.g. first user gesture grants
+    // the mic) — a blocked first start must not disable "Hey Chotu" forever.
+    stopped = false;
+    blocked = false;
     fired = false;
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     try {
@@ -60,7 +65,7 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
     recognizer.onerror = (event) => {
       const error = event?.error || 'unknown';
       if (error === 'not-allowed' || error === 'service-not-allowed') {
-        stopped = true;
+        blocked = true;
         onStatus?.('blocked');
         onError?.(error);
       } else if (error !== 'no-speech' && error !== 'aborted') {
@@ -73,6 +78,7 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
         onStatus?.('stopped');
         return;
       }
+      if (blocked) return; // wait for an explicit start() (user gesture) — no retry loop
       clearTimeout(restartTimer);
       restartTimer = setTimeout(start, 450);
     };

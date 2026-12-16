@@ -1,4 +1,4 @@
-const CACHE = 'khatha-sathi-v2';
+const CACHE = 'khatha-sathi-v4';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -15,6 +15,43 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
+  );
+});
+
+// Reminder notifications. Local reminders are shown by the page via
+// registration.showNotification(); this handler covers real Web Push when a
+// backend/server sends one ({title, body, url} JSON payload).
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch { /* plain text payload */ }
+  const title = payload.title || 'Khatha-Sathi reminder';
+  const body = payload.body || '';
+  const url = payload.url || './index.html';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: './icon-192.png',
+      badge: './icon-192.png',
+      tag: payload.tag || url,
+      data: { url }
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || './index.html';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.focus();
+          if ('navigate' in client) client.navigate(url).catch(() => {});
+          return;
+        }
+      }
+      return self.clients.openWindow(url);
+    })
   );
 });
 

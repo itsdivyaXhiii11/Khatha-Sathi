@@ -1,61 +1,66 @@
 /* ==========================================================================
-   Khatha-Sathi design tokens — v2 (Paytm theme)
-   Paytm blue/cyan palette: crisp white cards on a light blue-tinted canvas,
-   Paytm navy heroes, cyan accents. Readable at arm's length under a shop light.
+   Khatha-Sathi design tokens — v3 (Paytm theme)
+   Paytm palette: crisp white cards on a light-blue canvas, Paytm navy heroes,
+   Paytm blue ownership, cyan accents/mic/Chotu. Flat surfaces, no glass.
    Load this before any component CSS. No colour is used outside these names.
 
    Rules that the tokens enforce:
-   - red (--red-*) is ONLY for overdue or disputed. Never "delete", never "error"
-     (errors use ink + icon, because red must keep meaning money risk).
-   - saffron (--saffron-*) is ONLY the mic / listening state (now Paytm cyan).
-   - green (--green-*) is ownership: primary action, confirmed state, money in
-     (now Paytm blue). Legacy token names are kept so components stay stable.
+   - red (--red-*) is udhaar + overdue/disputed risk. Never "delete".
+   - cyan (--saffron-*) is Chotu/mic/wake only. It must stay rare and loud.
+   - blue (--green-*) is ownership: headers, primary actions, confirmed state.
+   - tulsi is payments only (Paytm blue/cyan).
+   (Legacy token names are kept so every screen restyles in place.)
    ========================================================================== */
 
 :root {
-  /* ---- surfaces: crisp white cards on a light blue canvas --------------- */
+  /* ---- surfaces: chuna white -------------------------------------------- */
   --bg:              #F2F7FB;   /* app background */
   --surface:         #FFFFFF;   /* cards, sheets */
   --surface-sunk:    #E7F0F8;   /* inputs, chips, pressed rows */
-  --surface-ink:     #002970;   /* dark panel (balance hero) */
+  --surface-ink:     #002970;   /* neel panel (balance hero) */
   --tint-green:      #E6F4FD;
-  --tint-saffron:    #FFF4DE;
-  --tint-red:        #FDE8E8;
+  --tint-saffron:    #E0F5FE;
+  --tint-red:        #FDECEC;
 
-  /* ---- ink ------------------------------------------------------------- */
-  --ink:             #002970;   /* primary text, 12.9:1 on --bg */
-  --ink-soft:        #46617B;   /* secondary text, 7.0:1 */
+  /* ---- ink: syahi --------------------------------------------------------- */
+  --ink:             #002970;   /* primary text */
+  --ink-soft:        #46617B;   /* secondary text */
   --ink-faint:       #7A8FA4;   /* hints only, never body copy */
   --ink-invert:      #FFFFFF;
-  --ink-invert-soft: #C4DAEE;
+  --ink-invert-soft: #BFE6FA;
 
   /* ---- lines ----------------------------------------------------------- */
   --line:            #D7E5F1;
   --line-strong:     #B7CFE3;
-  --line-invert:     #0B3B86;
+  --line-invert:     #2A5EA8;
 
-  /* ---- blue (legacy --green): primary / confirmed / money in ------------ */
+  /* ---- neel scale (token names kept from v1 green scale) ------------------ */
   --green-900:       #002970;
   --green-700:       #0072BC;   /* primary button, links, focus */
   --green-600:       #005FA0;   /* hover */
   --green-500:       #00A5E0;
   --green-200:       #A5D8F4;
 
-  /* ---- cyan (legacy --saffron): mic (solid) + Paytm accent -------------- */
-  --saffron-700:     #005A9C;
-  --saffron-600:     #0089C7;   /* mic ring, waveform */
-  --saffron-500:     #00BAF2;   /* mic fill */
-  --saffron-200:     #A6DFF7;
+  /* ---- haldi scale (token names kept from v1 saffron scale) ---------------- */
+  --saffron-700:     #006F9E;   /* haldi text on light (contrast) */
+  --saffron-600:     #0089C7;   /* waveform, warm icon */
+  --saffron-500:     #00BAF2;   /* haldi fill: mic, Chotu orb, wake */
+  --saffron-200:     #B9E6FF;
 
-  /* ---- red: overdue / disputed only ------------------------------------ */
-  --red-700:         #B3261E;
+  /* ---- bahi red: udhaar + overdue/disputed only ---------------------------- */
+  --red-700:         #9B1C1C;
   --red-600:         #C62828;
-  --red-200:         #F2B8B5;
+  --red-200:         #F8D7DA;
 
-  /* ---- type ------------------------------------------------------------ */
-  /* One family covers Latin, Kannada and Devanagari so mixed lines align. */
-  --font-sans: "Noto Sans", "Noto Sans Kannada", "Noto Sans Devanagari",
+  /* ---- tulsi: payments only ----------------------------------------------- */
+  --tulsi:           #0072BC;
+  --tulsi-tint:      #E6F4FD;
+
+  /* ---- type: signboard pairing, self-hosted via @fontsource --------------- */
+  --font-sans: "Mukta", "Noto Sans Kannada", "Noto Sans Devanagari",
                "Nirmala UI", "Tunga", system-ui, -apple-system, sans-serif;
+  --font-display: "Baloo 2", "Baloo Tamma 2", "Mukta", "Noto Sans Kannada",
+               "Noto Sans Devanagari", system-ui, sans-serif;
 
   --text-xs:   0.75rem;   /* 12 — labels, timestamps */
   --text-sm:   0.875rem;  /* 14 — captions, metadata */
@@ -92,8 +97,8 @@
   --radius-pill: 999px;
 
   /* ---- depth (soft, paper-like; never a hard drop shadow) --------------- */
-  --shadow-card:  0 1px 2px #0029700F, 0 8px 24px #0072BC14;
-  --shadow-sheet: 0 -8px 32px #00297024;
+  --shadow-card:  0 1px 2px #0029700A, 0 8px 24px #0072BC12;
+  --shadow-sheet: 0 -8px 32px #0029701A;
   --shadow-mic:   0 10px 28px #00BAF259;
 
   /* ---- targets & motion ------------------------------------------------ */

@@ -38,7 +38,9 @@ const hasNegationToken = (text) => String(text).toLowerCase().split(/[\s,.!?।�
 const UNDO_WORDS = ['ruko', 'ruk jao', 'cancel', 'undo', 'hata do', 'hatao', 'mat likho', 'delete', 'radd', 'अळಿಸಿ', 'ಅಳಿಸಿ', 'ರದ್ದು', 'हटा', 'रद्द', 'गलती से'];
 const CORRECT_WORDS = ['galat', 'nahi', 'sahi', 'correction', 'correct', 'badal', 'badlo', 'sudhar', 'गलत', 'नहीं', 'सही', 'सुधार', 'ಬದಲಿಸಿ', 'ತಪ್ಪು', 'ಸರಿಪಡಿಸಿ'];
 const BALANCE_WORDS = ['kitna', 'kitne', 'baaki', 'baki', 'hisab', 'hisaab', 'total', 'balance', 'batao', 'bata do', 'dikhao', 'how much', 'ಎಷ್ಟು', 'ಬಾಕಿ', 'ಹಿಸಾಬ್', 'ಒಟ್ಟು', 'कितना', 'बाकी', 'हिसाब', 'कुल'];
-const PAYMENT_WORDS = ['diye', 'diya', 'dijiye', 'wapas', 'wapis', 'jama', 'chukaye', 'chukaya', 'chukta', 'bhugtan', 'paid', 'payment', 'pay kiya', 'kottaru', 'hindirugisidaru', 'jama', 'ಕೊಟ್ಟರು', 'ಹಿಂದಿರುಗಿಸಿದರು', 'ಜಮಾ', 'ಚುಕ್ತಾ', 'दिए', 'दिया', 'वापस', 'जमा', 'चुकाए', 'भुगतान'];
+// 'ಪಾವತಿ' is a stem: includes() also catches ಪಾವತಿಸಿದರು / ಪಾವತಿಸಿದ್ದಾರೆ. Bare 'ಕೊಟ್ಟ'
+// is deliberately NOT a stem — "ಶಾಂತಿಗೆ ... ಕೊಟ್ಟಿದ್ದು" (gave TO Shanti) is credit, not a repayment.
+const PAYMENT_WORDS = ['diye', 'diya', 'dijiye', 'wapas', 'wapis', 'jama', 'chukaye', 'chukaya', 'chukta', 'bhugtan', 'paid', 'payment', 'pay kiya', 'kottaru', 'kottidda', 'kottidaru', 'hindirugisidaru', 'paavathi', 'pavathi', 'kattidaru', 'theerisidaru', 'thirisidaru', 'jama', 'ಕೊಟ್ಟರು', 'ಕೊಟ್ಟನು', 'ಕೊಟ್ಟಳು', 'ಕೊಟ್ಟಿದ್ದಾರೆ', 'ಕೊಟ್ಟಿದ್ದಾನೆ', 'ಹಿಂದಿರುಗಿಸಿದರು', 'ಹಿಂದಿರುಗಿಸಿದ', 'ಪಾವತಿ', 'ಕಟ್ಟಿದರು', 'ಕಟ್ಟಿದನು', 'ಕಟ್ಟಿದಳು', 'ಕಟ್ಟಿದ್ದಾರೆ', 'ತೀರಿಸಿದರು', 'ತೀರಿಸಿದ', 'ಜಮಾ', 'ಚುಕ್ತಾ', 'दिए', 'दिया', 'वापस', 'जमा', 'चुकाए', 'भुगतान'];
 const CREDIT_WORDS = ['udhaar', 'udhar', 'udhari', 'credit', 'khata', 'khate', 'sala', 'udhaar', 'ಉಧಾರ', 'ಸಾಲ', 'ಉಧಾರ', 'उधार', 'खाता', 'साल'];
 const WRITEOFF_WORDS = ['maaf', 'muaf', 'write off', 'writeoff', 'chhod do', 'chhod', 'ಮನ್ನಿಸಿ', 'ಮಾಫಿ', 'माफ'];
 

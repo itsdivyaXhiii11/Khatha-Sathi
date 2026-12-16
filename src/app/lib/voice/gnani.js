@@ -8,11 +8,34 @@
 import { speechLang } from '../i18n.js';
 import { gnaniSttUrl } from './config.js';
 
-const FRAME_BYTES = 1024;
+export const FRAME_BYTES = 1024;
 const FRAME_MS = 32;
-const SPEECH_TIMEOUT_MS = 12_000;
+const SPEECH_TIMEOUT_MS = 20_000;
 const MAX_SESSION_MS = 25_000;
 const FINAL_SETTLE_MS = 900;
+// After stop()+commit, Gnani's final transcript can take a couple of seconds
+// (first utterance of a session especially). 1.5s was not enough: the socket
+// closed first and the user was told "I did not hear anything".
+export const COMMIT_SETTLE_MS = 4_000;
+
+/** Split buffered PCM into whole frames; the remainder is kept for the next flush. */
+export function takeFrames(pending, frameBytes = FRAME_BYTES) {
+  const frames = [];
+  let rest = pending;
+  while (rest.length >= frameBytes) {
+    frames.push(rest.slice(0, frameBytes));
+    rest = rest.slice(frameBytes);
+  }
+  return { frames, pending: rest };
+}
+
+/** Zero-pad a partial final frame so the last spoken samples are not dropped. */
+export function padFrame(bytes, frameBytes = FRAME_BYTES) {
+  if (bytes.length >= frameBytes) return bytes.slice(0, frameBytes);
+  const out = new Uint8Array(frameBytes);
+  out.set(bytes);
+  return out;
+}
 
 /** Normalize a Gnani server message into the small vocabulary the app uses. */
 export function parseGnaniMessage(raw) {
@@ -148,9 +171,9 @@ export function createGnaniRecognizer({
 
   const flush = () => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    while (pending.length >= FRAME_BYTES) {
-      const frame = pending.slice(0, FRAME_BYTES);
-      pending = pending.slice(FRAME_BYTES);
+    const { frames, pending: rest } = takeFrames(pending);
+    pending = rest;
+    for (const frame of frames) {
       try { ws.send(frame); } catch { /* socket closed; onclose handles it */ }
     }
   };
@@ -277,17 +300,28 @@ export function createGnaniRecognizer({
     clearInterval(sendTimer); sendTimer = null;
     clearTimeout(speechTimer); speechTimer = null;
     clearTimeout(maxTimer); maxTimer = null;
+    // Send everything still buffered, THEN commit. Previously the pending
+    // frames were dropped and the socket closed 1.5s after commit — slower
+    // finals arrived after close and the user heard "I did not hear anything".
+    if (ws?.readyState === WebSocket.OPEN) {
+      const { frames, pending: rest } = takeFrames(pending);
+      pending = rest;
+      for (const frame of frames) {
+        try { ws.send(frame); } catch { /* ignore */ }
+      }
+      if (rest.length) {
+        try { ws.send(padFrame(rest)); } catch { /* ignore */ }
+      }
+      try { ws.send(JSON.stringify({ type: 'commit' })); } catch { /* ignore */ }
+    }
     cleanupAudio();
-    try {
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'commit' }));
-    } catch { /* ignore */ }
-    // Give the final transcript a moment, then close with whatever we have.
+    // Give the final transcript time to arrive, then close with whatever we have.
     settleTimer = setTimeout(() => {
       if (!finished) {
         if (finalText) finish(finalText);
         else { onError?.(Date.now() - startedAt < SPEECH_TIMEOUT_MS ? 'heard-nothing' : 'timeout'); finish(''); }
       }
-    }, 1500);
+    }, COMMIT_SETTLE_MS);
   };
 
   const abort = () => {

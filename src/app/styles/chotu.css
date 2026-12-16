@@ -12,6 +12,12 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.chotu-home-card:active { transform: scale(0.99); background: var(--surface-sunk); }
+@media (hover: hover) {
+  .chotu-home-card:hover { background: var(--surface-sunk); }
 }
 .chotu-home-card__icon {
   display: grid;
@@ -229,3 +235,124 @@
 .paytm-card h3 { color: var(--green-900); }
 .paytm-card h3 svg { color: var(--green-700); }
 
+
+/* ---- Paytm theme polish over new shell surfaces (loaded last) ----------- */
+
+.balance-hero {
+  background: linear-gradient(135deg, #002970 0%, #0072BC 100%);
+  border-bottom: 0;
+  box-shadow: 0 10px 26px rgba(0, 41, 112, 0.28);
+}
+.balance-hero::after {
+  display: block;
+  background: radial-gradient(circle, rgba(0, 186, 242, 0.38) 0%, transparent 68%);
+}
+
+.btn--primary {
+  background: linear-gradient(135deg, #00A5E0 0%, #0072BC 100%);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(0, 114, 188, 0.32);
+}
+.btn--primary:hover { background: linear-gradient(135deg, #0089C7 0%, #005FA0 100%); }
+
+.bottom-nav {
+  background: rgba(255, 255, 255, 0.96);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-top-color: var(--line);
+}
+.nav-item.is-active { color: var(--green-700); background: var(--tint-green); }
+.nav-mic { background: linear-gradient(145deg, #00BAF2 0%, #0089C7 100%); color: #002970; }
+
+.voice-overlay {
+  background: linear-gradient(165deg, #002970 0%, #003C8F 60%, #0072BC 100%);
+}
+.voice-orb {
+  background: linear-gradient(145deg, #00BAF2 0%, #0072BC 100%);
+  color: #fff;
+  box-shadow: 0 16px 44px rgba(0, 186, 242, 0.45);
+}
+.voice-orb.is-thinking { background: radial-gradient(circle at 32% 26%, #0089C7, #002970); }
+
+.chotu-orb {
+  background: linear-gradient(145deg, #00BAF2 0%, #0072BC 100%);
+  color: #fff;
+  border: 3px solid #fff;
+  box-shadow: 0 10px 26px rgba(0, 186, 242, 0.5);
+}
+.chotu-orb.is-recording { background: #C62828; color: #fff; }
+.chotu-panel__head { background: linear-gradient(135deg, #002970 0%, #0072BC 100%); border-bottom: 4px solid #00BAF2; }
+.chotu-msg--assistant { background: var(--tint-green); color: var(--ink); }
+
+.pending-banner {
+  background: var(--tint-green);
+  color: var(--green-900);
+  border-bottom: 1px solid var(--line);
+}
+.storage-banner {
+  background: var(--tint-green);
+  color: var(--green-900);
+  border-bottom: 1px solid var(--line);
+}
+.storage-banner .text-btn { color: var(--green-700); }
+
+.app-rail {
+  background: linear-gradient(180deg, #002970 0%, #003C8F 100%);
+  border-right: 0;
+  box-shadow: 2px 0 16px rgba(0, 41, 112, 0.18);
+}
+.app-rail__brand { color: #fff; }
+.app-rail__dot { background: #00BAF2; box-shadow: 0 0 0 4px rgba(0, 186, 242, 0.22); }
+.rail-item { color: #BFE6FA; border-left-color: transparent; }
+.rail-item:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.rail-item.is-active { color: #fff; background: rgba(0, 186, 242, 0.18); border-left-color: #00BAF2; }
+
+.app-dock { background: linear-gradient(180deg, #FFFFFF 0%, #F2F7FB 100%); }
+.app-dock__avatar { background: linear-gradient(135deg, #00BAF2 0%, #0072BC 100%); color: #fff; border-color: #fff; }
+.app-dock__mic {
+  background: linear-gradient(145deg, #00BAF2 0%, #0072BC 100%);
+  color: #fff;
+  border-color: #fff;
+  box-shadow: 0 10px 24px rgba(0, 114, 188, 0.35);
+}
+.app-dock__mic.is-live { background: #C62828; color: #fff; }
+
+.chotu-takeover { background: linear-gradient(160deg, #002970 0%, #005FA0 65%, #0072BC 100%); }
+.chotu-takeover__edges { box-shadow: inset 0 0 0 10px #00BAF2; }
+.chotu-takeover__orb {
+  background: linear-gradient(145deg, #00BAF2 0%, #0072BC 100%);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 24px 60px rgba(0, 16, 48, 0.4);
+}
+.chotu-takeover[data-state="thinking"] .chotu-takeover__orb { background: linear-gradient(145deg, #0089C7, #005FA0); color: #fff; }
+.chotu-takeover[data-state="speaking"] .chotu-takeover__orb { background: linear-gradient(145deg, #00BAF2, #0072BC); color: #fff; }
+.chotu-takeover[data-state="done"] .chotu-takeover__orb { background: linear-gradient(145deg, #00BAF2, #0072BC); color: #fff; }
+.chotu-takeover[data-state="confirm"] .chotu-takeover__orb { background: #C62828; color: #fff; }
+
+.reminder-call { background: linear-gradient(160deg, #002970 0%, #005FA0 100%); }
+.reminder-call__ring { border-color: rgba(0, 186, 242, 0.65); }
+
+.paytm-card {
+  background: linear-gradient(135deg, #FFFFFF 0%, #E6F4FD 100%);
+  border-color: #A5D8F4;
+  box-shadow: inset 4px 0 0 #00BAF2, 0 2px 10px rgba(0, 114, 188, 0.08);
+}
+
+.preview-badge { background: #00BAF2; color: #002970; border-color: #002970; }
+.chart7__bar { background: linear-gradient(180deg, #00BAF2 0%, #0072BC 100%); }
+.more-row.is-active { color: var(--green-700); background: var(--tint-green); border-radius: var(--radius-sm); }
+
+/* Light-blue canvas fallback for sections that still assume warm paper */
+.app, .app__main { background: var(--bg); }
+
+.setting-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.setting-row__text strong { line-height: 1.3; }
+.setting-row__text .small { line-height: 1.35; }

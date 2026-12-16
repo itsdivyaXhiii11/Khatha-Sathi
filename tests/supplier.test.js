@@ -41,6 +41,25 @@ test('supplier: no amount -> null', () => {
   assert.equal(parseSupplierCommand('Stock Brothers liye', SUPPLIERS), null);
 });
 
+test('supplier: customer phrases are not hijacked (no marker, no supplier match)', () => {
+  assert.equal(parseSupplierCommand('Anil ka 200 rupai udhaar', SUPPLIERS), null);
+  assert.equal(parseSupplierCommand('Anil ka 200 rupai udhaar', []), null);
+  assert.equal(parseSupplierCommand('Ramesh ka teen sau chalis udhaar', SUPPLIERS), null);
+});
+
+test('supplier: known supplier without a direction word stays ambiguous -> null', () => {
+  assert.equal(parseSupplierCommand('Stock Brothers 1200', SUPPLIERS), null);
+});
+
+test('supplier: explicit marker parses even when the supplier is unknown', () => {
+  const row = parseSupplierCommand('supplier Stock se 1200 liye', SUPPLIERS);
+  assert.ok(row);
+  assert.equal(row.supplierId, null);
+  assert.equal(row.name, 'Stock');
+  assert.equal(row.type, 'purchase');
+  assert.equal(row.amount, 1200);
+});
+
 test('supplier: findSupplierByName exact and alias', () => {
   assert.equal(findSupplierByName('Stock Brothers', SUPPLIERS)?.id, 's1');
   assert.equal(findSupplierByName('gupta', SUPPLIERS)?.id, 's2');

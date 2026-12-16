@@ -1,7 +1,7 @@
 # Acceptance spec — core flows
 
 Version 0.1 · Phase 1 · Owner: product
-Status: **draft for review**. Anything marked **GAP** is not true of the current code.
+Status: **reviewed after Phase 5**. Historical GAP notes now name the phase and code that closed them.
 
 ## 1. Who this is for
 
@@ -19,7 +19,7 @@ Primary job: *record and recall who owes what, without losing money or a custome
 - **payment / jama** — money received (decreases balance)
 - **entry** — one immutable ledger row: `{id, customer, amount, type, note, date, ts}`
 - **draft** — parsed entry not yet saved; editable
-- **balance** — derived sum, never stored (`balanceOf` in `src/lib/ledger.js`)
+- **balance** — derived sum, never stored (replay-derived in `src/ledger/derive.js`)
 
 ## 3. Global rules (apply to every flow)
 
@@ -32,7 +32,7 @@ Primary job: *record and recall who owes what, without losing money or a custome
 | G5 | Every write is reversible from the same screen (undo). | `deleteEntry` + toast |
 | G6 | Typed input is always available and must reach feature parity with voice. | manual |
 | G7 | If STT is unavailable or the key is missing, the app says so and stays usable. | `voiceStatus()` |
-| G8 | Transcript is shown to the user before save and stored with the entry. | **GAP** (transcript not persisted) |
+| G8 | Transcript is shown to the user before save and stored with the entry. | Done — shown in `ConfirmSheet`, stored as `event.data.transcript` |
 
 ## 4. Flow A — Add udhaar
 
@@ -46,9 +46,9 @@ Primary job: *record and recall who owes what, without losing money or a custome
 | A4 | A name not in the customer list | parsed | customer is created with that spelling, flagged "new customer" for confirmation |
 | A5 | Amount in words (Hindi/Hinglish, incl. `dedh sau`, `dhai hazaar`, `sadhe teen sau`) | parsed | numeric amount matches the spoken value |
 | A6 | Digits in Latin, Devanagari or Kannada | parsed | same numeric amount |
-| A7 | Item mentioned ("atta aur tel ke liye") | parsed | note holds the item phrase, ≤ 40 chars; amount unaffected |
+| A7 | Item mentioned ("atta aur tel ke liye") | parsed | item phrases are kept as `items[]` (≤ 20 × 40 chars), shown/editable before save; amount unaffected |
 | A8 | Amount missing or intent unclear | parsed | draft is flagged with a plain-language issue; nothing is saved |
-| A9 | Two customers could match the name | parsed | **GAP** — must ask "Shanti ya Shanta?" instead of picking the higher score |
+| A9 | Two customers could match the name | parsed | Done — asks "Shanti ya Shanta?"; `src/nlu/customers.js` never picks the higher score |
 
 **Acceptance:** A1–A8 pass on the recorded test set at the targets in §8. A9 is required before pilot.
 
@@ -59,7 +59,7 @@ Primary job: *record and recall who owes what, without losing money or a custome
 | ID | Given | When | Then |
 |---|---|---|---|
 | B1 | Known customer + amount + paid/chukaaya/wapas/diye/jama | parsed | draft `intent=payment`, `type=payment` |
-| B2 | Payment larger than the balance | confirmed | allowed, but shown as advance/negative and **GAP** currently clamped in `customerRows` for display — spec says surface the credit, not hide it |
+| B2 | Payment larger than the balance | confirmed | Done — allowed and surfaced as an advance in Home, Ask and Customers; not clamped |
 | B3 | Partial payment | confirmed | balance decreases by exactly the amount, entry retained |
 | B4 | Ambiguous "diya" with no amount | parsed | issue "Amount nahi mila"; no save |
 | B5 | Payment saved | shown | read-back "Ramesh, pachaas jama. Baaki do sau nabbe." |
@@ -78,9 +78,9 @@ clear on edit; save writes the corrected values.
 | C3 | "galat hai, hata do" said instead of a new entry | parsed | app asks which entry; never guesses |
 | C4 | A saved entry is wrong | delete/undo used | entry removed; balance recomputed; action reversible for 10 s |
 
-**GAP:** there is no edit-after-save and no per-entry change history. Phase 5 adds
-`entry.revisedFrom` + `audit[] {at, field, old, new}`. Until then, "correct a saved entry" =
-delete + re-add, which loses the original. Spec target for pilot: edit in place, keep audit.
+**Closed in Phase 5/7:** saved-entry corrections are append-only `correction` and `undo` events
+pointing at the original. The original and every change stay visible in `/audit` and on the
+customer's history. Nothing is deleted or overwritten.
 
 ## 7. Flow D — Disambiguate
 
@@ -91,8 +91,8 @@ delete + re-add, which loses the original. Spec target for pilot: edit in place,
 | D3 | No match but a plausible new name | parsed | offer "Naya customer: Rakesh?" |
 | D4 | Name never resolvable | parsed | block save, let user open the customer list |
 
-**GAP:** `matchCustomer` returns the single best score; ties are silently resolved. This is the
-highest-priority correctness gap in the prototype (see risks R2).
+**Closed in Phase 4:** `resolveCustomer` returns `ambiguous` with candidate names, and both the
+voice gate and the Ask screen ask the shopkeeper to choose. Ties are never silently resolved.
 
 ## 8. Flow E — Balance query
 

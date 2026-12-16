@@ -21,6 +21,8 @@ answers *what we are building, for whom, and how we will judge it*.
 | [19-analytics-qa.md](19-analytics-qa.md) | Phase 3: unified Ask/Chotu analytics Q&A (deterministic engine, en/hi/kn).
 | [18-credit-intelligence.md](18-credit-intelligence.md) | Phase 13: reliability score, safe credit check, settlements, forecast, Learn Your Shop — same rules in JS and the Python backend. |
 | [19-sync-and-receipts.md](19-sync-and-receipts.md) | PWA↔backend mirror sync (fast-forward only) and queued-receipt delivery via the relay. |
+| [17-phase0-foundation.md](17-phase0-foundation.md) | Phase 0: secret handling, env matrix, service contracts/fakes, frozen data model v1. |
+| [22-field-validation-kit.md](22-field-validation-kit.md) | One-visit runbook + evidence templates for interviews, usability test, and native Kannada review (studies not run yet). |
 
 ## Phase 1 status
 
@@ -28,6 +30,7 @@ Human-only work is tracked as `needs-human` issues on the board. Code/artifact w
 
 | Item | Artifact | Status |
 |---|---|---|
+| Interview 3–5 kirana owners | [02-test-set.md §Field protocol](02-test-set.md#field-protocol) + `interviews/` + [22-field-validation-kit.md](22-field-validation-kit.md) | **todo (human)** — kit ready, studies not run |
 | Acceptance spec | [01-spec.md](01-spec.md) | done |
 | 60-utterance test set scaffold | [`testset/`](../testset) | scaffold done, **recordings todo (human)** |
 | Feature tiers + cut order | [03-feature-tiers.md](03-feature-tiers.md) | done |
@@ -50,8 +53,8 @@ to their issues and `npm run testset:validate` passes on a fully recorded manife
 | Voice persona, sound cues | [08 §5](08-design-system.md#5-voice-persona) | done |
 | Large-font / low-literacy mode | [08 §6](08-design-system.md#6-large-font--low-literacy-mode), `Aa+` in the prototype | done |
 | Clickable core flow | [`design/prototype.html`](../design/prototype.html) | done |
-| Test with 3 non-technical people | [09-usability-test.md](09-usability-test.md) | **todo (human)** |
-| Kannada copy review of the persona lines | 08 §5 | **todo (human, native speaker)** |
+| Test with 3 non-technical people | [09-usability-test.md](09-usability-test.md) + [09-usability-results.md](09-usability-results.md) | **todo (human)** — template ready, not run |
+| Kannada copy review of the persona lines | 08 §5 + [kannada-review-results.md](kannada-review-results.md) | **todo (human, native speaker)** — packet ready, not run |
 
 ⚠ The dark theme in `src/theme.css` is superseded by these tokens. Migration happens per screen in
 Phase 3; the prototype is the reference, not `src/`.
@@ -68,21 +71,54 @@ Phase 3; the prototype is the reference, not `src/`.
 | Core khata frontend gate (list/detail/confirm/audit) | `src/app/screens/Customers.jsx`, `src/app/components/ConfirmSheet.jsx`, `src/app/screens/AuditTrail.jsx` | done — search (name/alias/phone), ageing filters, detail with dispute state, edit/merge, privacy-safe anonymize (PII erased, hash chain intact; hash-committed transcripts stay, disclosed in UI), confirmation sheet with ambiguous choices + write-off reason + PIN gate, audit detail with actor/source/hash/prev/transcript. Voice and typed paths share `handleVoiceText` → same confirmation → same ledger result |
 | 8 — Security, offline, accessibility foundations | [14-trust-layer.md](14-trust-layer.md), `src/app/lib/crypto.js` | done (encrypted ledger at rest; Vercel deploy gated on Vercel authorization) |
 | 9 — Trust layer: receipts, disputes, staff mode, speaker enrollment | [14-trust-layer.md](14-trust-layer.md), `src/app/screens/DisputesInbox.jsx` | done (receipts queued locally; real WhatsApp/SMS send needs a backend relay) |
-| 10 — Everyday power: statements, bahi import, supplier khata, bulk review | [15-everyday-power.md](15-everyday-power.md), `src/app/screens/Statement.jsx` | done |
+| 10 — Everyday power: statements, bahi import, supplier khata, bulk review | [15-everyday-power.md](15-everyday-power.md), `src/app/screens/{Statement,BahiImport,Suppliers}.jsx` | done (statements via customer detail; bahi + suppliers via Reports; OCR best-effort with paste fallback) |
 | 11 — Offline-first & data safety | [16-offline-data-safety.md](16-offline-data-safety.md), `src/app/lib/backup.js`, `src/app/lib/storage.js` | implemented; manual airplane-mode sign-off remains |
 | 12 — Chotu local companion | [17-chotu-local.md](17-chotu-local.md), `services/chotu/`, `src/app/screens/Chotu.jsx` | implemented; wake phrase uses the browser speech service while the app is open |
 | 13 — Credit intelligence | [18-credit-intelligence.md](18-credit-intelligence.md), `src/app/lib/credit.js`, `backend/` | done; JS↔Python parity checked, native-speaker check of settlement wording remains |
-| Backend sync + receipt drain | [19-sync-and-receipts.md](19-sync-and-receipts.md), `src/app/lib/sync.js`, `POST /api/shops/{id}/import` | done; mirror sync is fast-forward-only (conflicts refused), receipts send via relay when provider keys are configured |
+| Backend sync + receipt drain | [19-sync-and-receipts.md](19-sync-and-receipts.md), `src/app/lib/sync.js`, `POST /api/shops/{id}/sync` | done; mirror sync is fast-forward-only (conflicts refused), receipts send via relay when provider keys are configured |
+| 14 — Reminder calls & notifications | [19-reminder-calls.md](19-reminder-calls.md), `src/app/lib/reminders.js`, `src/app/components/ReminderCall.jsx` | done (in-app voice calls + browser notifications; real telephony/Web Push sending needs a backend) |
+| 15 — Offline, sync & pilot hardening | [20-offline-sync-pilot.md](20-offline-sync-pilot.md), `src/app/lib/sync.js`, `src/app/lib/pilot.js` | done (pending-write indicator, offline self-check, append-only sync merge, pilot metrics; airplane-mode pass, recordings, interviews & pilot remain human tasks) |
 
-`npm test` covers all layers; `npm run build` emits the app shell plus the
-developer ledger inspector.
+`npm test` covers all layers. `npm run build` emits the app shell plus the developer ledger
+inspector (`dist/ledger.html`, `noindex`, intentionally not linked in the shopkeeper UI).
+
+## Phase 1–5 visibility check
+
+Everything built through Phase 5 has a user-facing or developer-facing place to inspect it.
+
+| Phase | Built artifact | Where to see it |
+|---|---|---|
+| 1 | Spec, tiers, privacy, risks, 60-row test manifest | `docs/`, `testset/manifest.csv`; human recordings/interviews still pending |
+| 2 | Tokens, 16 wireframes, component gallery, clickable prototype, large-text mode | `design/*.html`; large-text switch in **Reports → Large text** |
+| 3 | Tamper-evident ledger, derived balances, append-only audit | Home balances, **Reports → hash chain**, `/audit`, `dist/ledger.html` |
+| 4 | Deterministic numbers, disambiguation, item notes | **Ask** tab; voice confirmation sheet shows transcript, items, note before save |
+| 5 | Confidence gate, read-back, correction/undo by voice | Bottom-nav mic and Home mic; typed fallback in the voice overlay |
+
+`design/` and `ledger.html` are proof/developer artifacts, not shopkeeper screens. The app's
+own entry points are Home, Customers, Ask, Reports, Audit and Settings.
+
+## Phase 6–10 visibility check
+
+Everything built through Phase 10 is reachable in the app (verified in-browser).
+
+| Phase | Built artifact | Where to see it |
+|---|---|---|
+| 6 | App shell, onboarding, PWA, bottom nav + mic | Home / Customers / Ask / Reports tabs |
+| 7 | Customers, corrections, audit trail, voice edit/merge, ageing buckets | Customers tab + detail; **Reports → hash chain → Audit** |
+| 8 | Encrypted ledger at rest, PIN gate, offline boot, large-text | Lock screen on PIN set (Settings); large-text switch in Reports |
+| 9 | Receipts log, disputes inbox, staff mode, speaker enrollment | Settings sections; **Home dispute banner → `/disputes`** |
+| 10 | Statements (WhatsApp/print), bahi import, supplier khata, bulk review, itemized entries | **Customer detail → Statement**; **Reports → Bahi import / Supplier khata**; bulk phrases open the review list |
+
+Still gated on humans/infra (not code): real WhatsApp/SMS send needs a backend relay;
+Vercel deploy needs the repo owner's Vercel authorization; Gnani needs its key/relay.
 
 ## What this prototype is, honestly
 
 - React + Vite, all client-side, ledger in IndexedDB (with an encrypted local snapshot when PIN is enabled). No server, no accounts, no sync.
 - The core voice loop uses the browser's Web Speech API. An optional local Chotu companion can
   use Gnani STT/TTS and local SpeechBrain voice verification; see
-  [17-chotu-local.md](17-chotu-local.md). Keys remain in ignored local storage.
+  [17-chotu-local.md](17-chotu-local.md). Keys remain in ignored local storage and are never
+  read from browser `VITE_*` variables (see [17-phase0-foundation.md](17-phase0-foundation.md)).
 - Parsing is deterministic (`src/nlu/parse.js`) with an optional strict LLM cross-check, not open-ended generation.
 - So Phase 1's spec describes the *target* product; gaps against today's code are marked
   **GAP** so we don't claim behaviour we haven't built.

@@ -1,13 +1,14 @@
 import React from 'react';
-import { Home, Users, MessageCircleQuestion, BarChart3, Mic } from 'lucide-react';
+import { Home, Users, BarChart3, Mic, LayoutGrid } from 'lucide-react';
 import { t } from '../lib/i18n.js';
 import { routeHref } from '../lib/router.js';
 import { feedback } from '../lib/feedback.js';
 
-const ITEMS = [
+const BEFORE = [
   { key: 'home', path: '/', icon: Home, label: 'nav.home' },
-  { key: 'customers', path: '/customers', icon: Users, label: 'nav.customers' },
-  { key: 'ask', path: '/ask', icon: MessageCircleQuestion, label: 'nav.ask' },
+  { key: 'customers', path: '/customers', icon: Users, label: 'nav.customers' }
+];
+const AFTER = [
   { key: 'reports', path: '/reports', icon: BarChart3, label: 'nav.reports' }
 ];
 
@@ -26,13 +27,12 @@ function NavItem({ item, active, lang }) {
   );
 }
 
-export default function BottomNav({ active, lang, onMic }) {
-  const before = ITEMS.slice(0, 2);
-  const after = ITEMS.slice(2);
+/** Mobile bar: Home · Customers · big Mic · Reports · More (every other section). */
+export default function BottomNav({ active, lang, onMic, onMore, moreActive = false }) {
   return (
     <nav className="bottom-nav" aria-label={t(lang, 'app.name')}>
       <div className="bottom-nav__side">
-        {before.map((item) => (
+        {BEFORE.map((item) => (
           <NavItem key={item.key} item={item} active={active === item.key} lang={lang} />
         ))}
       </div>
@@ -46,9 +46,19 @@ export default function BottomNav({ active, lang, onMic }) {
         <Mic size={29} strokeWidth={2.4} aria-hidden="true" />
       </button>
       <div className="bottom-nav__side">
-        {after.map((item) => (
+        {AFTER.map((item) => (
           <NavItem key={item.key} item={item} active={active === item.key} lang={lang} />
         ))}
+        <button
+          type="button"
+          className={`nav-item nav-item--more${moreActive ? ' is-active' : ''}`}
+          onClick={() => { feedback.tap(); onMore?.(); }}
+          aria-haspopup="dialog"
+          aria-expanded={moreActive}
+        >
+          <LayoutGrid size={23} strokeWidth={moreActive ? 2.5 : 2} aria-hidden="true" />
+          <span>{t(lang, 'nav.more')}</span>
+        </button>
       </div>
     </nav>
   );

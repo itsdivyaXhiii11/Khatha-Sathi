@@ -83,8 +83,8 @@ Phase 3's engine (`src/ledger/`) and Phase 4's parser (`src/nlu/`) are used as-i
 adds app-level data that is not part of the event chain: customer profiles, shop name, language
 and PIN preferences.
 
-`index.html` now points at `/src/app/main.jsx`. The old dark prototype (`src/main.jsx`,
-`src/style.css`) remains untouched for reference; `ledger.html` is still the developer inspector.
+`index.html` points at `/src/app/main.jsx`. The old dark prototype was removed in the
+repo cleanup (see git history); `ledger.html` is still the developer inspector.
 
 ---
 
@@ -267,4 +267,4 @@ separate bundle.
 - No reminders or WhatsApp/SMS sending; Reports only exports.
 - Browser speech quality varies by device; typed fallback is the guaranteed path.
 - Customer edit/delete and multi-device sync are not part of this client-only phase.
-- The old dark prototype still exists for reference and is not the shipped shell.
+- The old dark prototype was removed; the shipped shell is `src/app/` (plus `src/landing/`).

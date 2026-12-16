@@ -1,7 +1,7 @@
 // Tiny local voice relay for Gnani. The browser can neither set Gnani's auth header nor
 // open the vendor WebSocket directly, so this process holds the key and forwards bytes.
 //
-//   GNANI_API_KEY=... npm run voice:relay
+//   npm run voice:relay   (reads .env / .env.local automatically)
 //   VITE_GNANI_RELAY_URL=http://localhost:8787 npm run dev
 //
 // Endpoints:
@@ -18,13 +18,42 @@
 // auth/rate limits before exposing it publicly.
 
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
+
+// Load local env files so `npm run voice:relay` works without extra flags.
+// Real shell env always wins; .env.local overrides .env (same as Vite).
+for (const file of ['.env', '.env.local']) {
+  try {
+    const text = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq < 1) continue;
+      const key = trimmed.slice(0, eq).trim();
+      let value = trimmed.slice(eq + 1).trim();
+      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+        value = value.slice(1, -1);
+      }
+      if (process.env[key] === undefined) process.env[key] = value;
+    }
+  } catch { /* file optional */ }
+}
 
 const PORT = Number(process.env.VOICE_RELAY_PORT || 8787);
 const GNANI_KEY = String(process.env.GNANI_API_KEY || '').trim();
-const LLM_KEY = String(process.env.LLM_API_KEY || '').trim();
-const LLM_BASE_URL = String(process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
-const LLM_MODEL = String(process.env.LLM_MODEL || '').trim();
+const GROQ_KEY = String(process.env.GROQ_API_KEY || '').trim();
+const GROQ_MODEL = String(process.env.GROQ_MODEL || 'openai/gpt-oss-20b').trim();
+const GNANI_STT_MODEL = String(process.env.GNANI_STT_MODEL || 'prisma-v3.0').trim();
+const GNANI_TTS_MODEL = String(process.env.GNANI_TTS_MODEL || 'timbre-v3.0').trim();
+const GNANI_TTS_VOICE = String(process.env.GNANI_TTS_VOICE || 'Shivani').trim();
+const LLM_KEY = String(process.env.LLM_API_KEY || GROQ_KEY || '').trim();
+const LLM_BASE_URL = String(
+  process.env.LLM_BASE_URL || (process.env.LLM_API_KEY ? 'https://api.openai.com/v1' : 'https://api.groq.com/openai/v1')
+).replace(/\/+$/, '');
+const LLM_MODEL = String(process.env.LLM_MODEL || (process.env.LLM_API_KEY ? '' : GROQ_MODEL) || '').trim();
 const WHATSAPP_TOKEN = String(process.env.WHATSAPP_TOKEN || '').trim();
 const WHATSAPP_PHONE_ID = String(process.env.WHATSAPP_PHONE_ID || '').trim();
 const WHATSAPP_BASE_URL = String(process.env.WHATSAPP_BASE_URL || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
@@ -96,6 +125,17 @@ const server = http.createServer(async (req, res) => {
         whatsapp: Boolean(WHATSAPP_TOKEN && WHATSAPP_PHONE_ID),
         whatsappTemplate: WHATSAPP_TEMPLATE_NAME || null,
         sms: Boolean(SMS_API_KEY && SMS_BASE_URL)
+      },
+      providers: {
+        gnani: Boolean(GNANI_KEY),
+        groq: Boolean(GROQ_KEY)
+      },
+      models: {
+        llm: LLM_MODEL || null,
+        groq: GROQ_MODEL,
+        gnaniStt: GNANI_STT_MODEL,
+        gnaniTts: GNANI_TTS_MODEL,
+        gnaniTtsVoice: GNANI_TTS_VOICE
       }
     }));
     return;
@@ -244,8 +284,8 @@ const server = http.createServer(async (req, res) => {
         },
         body: JSON.stringify({
           text: String(payload.text),
-          voice: payload.voice || process.env.GNANI_TTS_VOICE || 'Shivani',
-          model: payload.model || process.env.GNANI_TTS_MODEL || 'timbre-v3.0',
+          voice: payload.voice || GNANI_TTS_VOICE,
+          model: payload.model || GNANI_TTS_MODEL,
           language: payload.language || 'hi-IN',
           audio_config: payload.audio_config || { sample_rate: 48000, container: 'mp3', bitrate: '128k' }
         })
@@ -289,7 +329,7 @@ server.on('upgrade', (req, socket, head) => {
   }
 
   const language = url.searchParams.get('language_code') || 'hi-IN';
-  const model = url.searchParams.get('model') || 'prisma-v3.0';
+  const model = String(process.env.GNANI_STT_MODEL || '').trim() || url.searchParams.get('model') || GNANI_STT_MODEL;
   const keyterms = url.searchParams.get('keyterms') || '';
   if (!LANGUAGES.has(language)) {
     socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
@@ -369,7 +409,8 @@ server.on('upgrade', (req, socket, head) => {
 server.listen(PORT, () => {
   console.log(`Voice relay listening on http://localhost:${PORT}`);
   console.log(GNANI_KEY ? 'Gnani key: loaded (server-side only)' : 'Gnani key: missing — set GNANI_API_KEY');
-  console.log(LLM_KEY && LLM_MODEL ? `LLM: ${LLM_MODEL} via ${LLM_BASE_URL} (server-side only)` : 'LLM: missing — set LLM_API_KEY and LLM_MODEL');
+  console.log(`Gnani STT model: ${GNANI_STT_MODEL} · TTS model/voice: ${GNANI_TTS_MODEL}/${GNANI_TTS_VOICE}`);
+  console.log(LLM_KEY && LLM_MODEL ? `LLM: ${LLM_MODEL} via ${LLM_BASE_URL} (server-side only)` : 'LLM: missing — set LLM_API_KEY/LLM_MODEL or GROQ_API_KEY');
   console.log(WHATSAPP_TOKEN && WHATSAPP_PHONE_ID ? 'WhatsApp receipts: configured (server-side only)' : 'WhatsApp receipts: missing — set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID');
   console.log(SMS_API_KEY && SMS_BASE_URL ? 'SMS receipts: configured (server-side only)' : 'SMS receipts: missing — set SMS_API_KEY and SMS_BASE_URL');
 });

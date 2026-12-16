@@ -187,11 +187,9 @@ Derived values are not columns.
 
 ## Migration note
 
-`src/lib/ledger.js` is the Phase 1 localStorage model used by the current screens. It stays
-until the screens are migrated; the new engine is authoritative for every new feature
-(Phase 4 parsing will append through `createLedger`). Migration is a one-way import: read the
-old entries, append them through `api.append` in order, and keep the old blob read-only for
-one release.
+Migration is complete: the Phase 1 localStorage model (`src/lib/ledger.js`) was removed in
+the repo cleanup. All screens append through `createLedger` in `src/ledger/api.js`, and
+balances are derived from the event log in `src/ledger/derive.js`.
 
 ## Acceptance check (Phase 3)
 

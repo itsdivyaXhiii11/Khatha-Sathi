@@ -66,10 +66,11 @@ function playAudio(url) {
   }
   return new Promise((resolve) => {
     let done = false;
+    let timer = null;
     const finish = (ok, ended) => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       resolve({ ok, ended });
     };
     const audio = new Audio(url);
@@ -78,7 +79,7 @@ function playAudio(url) {
     audio.onerror = () => finish(false, false);
     // A hung audio element must not leave the UI waiting forever. If we time out we report
     // ended:false so the caller does not start a cancel listener that could hear itself.
-    const timer = setTimeout(() => finish(true, false), 10000);
+    timer = setTimeout(() => finish(true, false), 10000);
     audio.play().catch(() => finish(false, false));
   });
 }
@@ -87,10 +88,11 @@ function browserSpeak(text, lang) {
   if (!browserSynthesis() || !text) return Promise.resolve({ ok: false, ended: true });
   return new Promise((resolve) => {
     let done = false;
+    let timer = null;
     const finish = (ok, ended) => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       resolve({ ok, ended });
     };
     try {
@@ -101,7 +103,7 @@ function browserSpeak(text, lang) {
       utter.onend = () => finish(true, true);
       utter.onerror = () => finish(false, true);
       // Some browsers (notably headless) never fire onend. Time out but mark ended:false.
-      const timer = setTimeout(() => finish(true, false), 10000);
+      timer = setTimeout(() => finish(true, false), 10000);
       window.speechSynthesis.speak(utter);
     } catch {
       finish(false, true);

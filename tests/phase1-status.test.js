@@ -26,7 +26,7 @@ function fixture({ annotated = 0, knVerified = 0, gnani = false } = {}) {
     'id,lang,noise,speaker,prompt_id,flow,spec,expected_intent,expected_customer,expected_amount,expected_note,file,status,asr_engine,asr_text,correct_intent,correct_customer,correct_amount,notes,captured_on,verified_by\n' + rows.join('\n') + '\n');
   if (gnani) {
     mkdirSync(join(root, '.local', 'chotu'), { recursive: true });
-    writeFileSync(join(root, '.local', 'chotu', '.env'), 'GNANI_API_KEY=secret-value\nGROQ_API_KEY=\n');
+    writeFileSync(join(root, '.local', 'chotu', '.env'), ['GNANI_API_KEY=your_key_here', 'GROQ_API_KEY=', ''].join('\n'));
   }
   return root;
 }
@@ -39,7 +39,7 @@ test('phase1 status: empty fixture reports unmet human criteria without leaking 
   assert.equal(byId['native-kn'].done, false);
   assert.equal(status.passed, false);
   assert.match(formatStatus(status), /GNANI_API_KEY=set/);
-  assert.doesNotMatch(formatStatus(status), /secret-value/);
+  assert.doesNotMatch(formatStatus(status), /your_key_here/);
 });
 
 test('phase1 status: complete fixture passes all criteria', () => {

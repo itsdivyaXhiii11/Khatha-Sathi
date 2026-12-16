@@ -67,6 +67,7 @@ export default function AuditTrail({ param, lang }) {
         || e.type.includes(q)
         || name.toLowerCase().includes(q)
         || String(e.data?.transcript || '').toLowerCase().includes(q)
+        || (e.data?.items || []).join(' ').toLowerCase().includes(q)
         || String(e.data?.reason || '').toLowerCase().includes(q)
         || String(e.id).toLowerCase().includes(q);
     });
@@ -133,6 +134,7 @@ export default function AuditTrail({ param, lang }) {
             {selected.data?.source ? <p><strong>{t(lang, 'audit.source')}</strong> <span>{selected.data.source}</span></p> : null}
             {selectedName ? <p><strong>{t(lang, 'audit.customer')}</strong> <span>{selectedName}</span></p> : null}
             {selected.data?.amount ? <p><strong>{t(lang, 'audit.amount')}</strong> <span className="num">{rupees(selected.data.amount)}</span></p> : null}
+            {selected.data?.items?.length ? <p><strong>{t(lang, 'audit.items')}</strong> <span>{selected.data.items.join(' · ')}</span></p> : null}
             {selected.data?.transcript ? (
               <p className="audit-detail__transcript"><strong><Mic size={14} /> {t(lang, 'audit.utterance')}</strong> <span>“{selected.data.transcript}”</span></p>
             ) : <p className="muted small">{t(lang, 'audit.noTranscript')}</p>}

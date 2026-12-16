@@ -14,6 +14,10 @@ npm start          # http://localhost:3000
 No API key is required. Without a Gnani relay the app uses browser Web Speech STT/TTS and typed
 fallback. Demo data: `http://localhost:3000/?demo=1`.
 
+Public front page: `landing.html` (built to `dist/landing.html`, served in dev at
+`/landing.html`) — the Chotu.ai landing design; every feature card deep-links into the app screen
+that implements it.
+
 ## Project docs (start here)
 
 Phase 1 is planned on paper before more UI: **[docs/](docs/README.md)**
@@ -58,9 +62,9 @@ For real Gnani voice, run the relay with `GNANI_API_KEY` set and point the app a
 
 ## Attribution
 
-The visual layout, styling (`src/style.css`) and the sample customers/entries (`src/lib/seed.js`) started from a
-recreation of the public Khata Saathi prototype UI. The parsing, ledger, persistence, voice layer and the app logic
-in `src/main.jsx` were written for this submission.
+The visual layout and sample data started from a recreation of the public Khata Saathi prototype UI
+(the original prototype files were removed in a repo cleanup; see git history). The shipped app lives in
+`src/app/`, the public landing page in `src/landing/`, and the ledger/NLU engines in `src/ledger/` + `src/nlu/`.
 
 ## Limits (honest)
 

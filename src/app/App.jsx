@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from './store.jsx';
 import { useRoute, navigate } from './lib/router.js';
 import { t } from './lib/i18n.js';
-import { buildDraft, findCustomerByName } from './lib/draft.js';
+import { buildDraft, findCustomerByName, draftFromConfirmPayload } from './lib/draft.js';
 import { feedback } from './lib/feedback.js';
 import { rupees } from './lib/format.js';
 import {
@@ -15,7 +15,6 @@ import {
   findUndoTarget, findCorrectionTarget, buildCorrectionPatch, liveTargets
 } from './lib/voice/targets.js';
 import { parseEntry } from '../nlu/parse.js';
-import { createRelayLLM } from './lib/llmRelay.js';
 import Onboarding from './screens/Onboarding.jsx';
 import Home from './screens/Home.jsx';
 import Customers from './screens/Customers.jsx';
@@ -23,10 +22,20 @@ import Ask from './screens/Ask.jsx';
 import Reports from './screens/Reports.jsx';
 import AuditTrail from './screens/AuditTrail.jsx';
 import DisputesInbox from './screens/DisputesInbox.jsx';
+import Notifications from './screens/Notifications.jsx';
 import SettingsScreen from './screens/Settings.jsx';
 import Chotu from './screens/Chotu.jsx';
 import ChotuWake from './components/ChotuWake.jsx';
-import ChotuWakeMode from './components/ChotuWakeMode.jsx';
+import ChotuOrb from './components/ChotuOrb.jsx';
+import ChotuTakeover from './components/ChotuTakeover.jsx';
+import ReminderCall from './components/ReminderCall.jsx';
+import AppRail from './components/AppRail.jsx';
+import ChotuDock from './components/ChotuDock.jsx';
+import MoreSheet from './components/MoreSheet.jsx';
+import { TaxPreview, StockPreview, SignInPreview } from './screens/Previews.jsx';
+import {
+  dueReminders, manualReminder, reminderKey, isSnoozed, saveSnooze, snoozeUntil, showReminderNotification
+} from './lib/reminders.js';
 import LockScreen from './screens/LockScreen.jsx';
 import VoiceOverlay from './components/VoiceOverlay.jsx';
 import { logMetric, modeFor } from './lib/metrics.js';
@@ -46,37 +55,30 @@ import Statement from './screens/Statement.jsx';
 import BahiImport from './screens/BahiImport.jsx';
 import Suppliers from './screens/Suppliers.jsx';
 import { parseSupplierCommand } from './lib/supplier.js';
+import { parseManagementVoiceCommand, SENSITIVE_VOICE_MANAGEMENT } from './lib/voiceManagement.js';
 import { parsePromiseCommand } from './lib/collections.js';
 import { applyCorrections, parseCreditCheckCommand, buildLedgers, creditCheck } from './lib/credit.js';
 
 const IDLE = { mode: 'idle' };
 const READBACK_WINDOW_MS = 6000;
 
-function draftFromPayload(payload, customers) {
-  const existing = payload.customerId ? customers.find((c) => c.id === payload.customerId) : null;
-  return {
-    type: payload.type,
-    hasIntent: true,
-    unsupported: false,
-    customer: existing
-      ? { id: existing.id, name: existing.name, isNew: false }
-      : payload.newCustomerName
-        ? { id: null, name: payload.newCustomerName, isNew: true }
-        : null,
-    isNewCustomer: Boolean(!existing && payload.newCustomerName),
-    amount: payload.amount,
-    amountOptions: [],
-    note: payload.note || null,
-    needs: [],
-    confidence: 1,
-    transcript: payload.transcript || '',
-    items: Array.isArray(payload.items) ? payload.items : []
-  };
+function downloadTextFile(filename, content, type) {
+  try {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch { /* browser download unavailable */ }
 }
 
 export default function App() {
   const app = useApp();
-  const { settings, customers, locked, ready, append, addCustomer, notify, toast, getSuppliers, appendSupplier, storageWarning, events: allEvents, creditConfig, creditLimits } = app;
+  const { settings, customers, locked, ready, append, addCustomer, notify, toast, getSuppliers, appendSupplier, storageWarning, pendingWrites, events: allEvents, creditConfig, creditLimits } = app;
   const route = useRoute();
   const lang = settings.language;
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -100,6 +102,76 @@ export default function App() {
     window.dispatchEvent(new CustomEvent('khatha:voice-state', { detail: { active } }));
   }, [flow.mode]);
 
+  // Reminder calls: when a promise falls due / breaks or a balance is long
+  // overdue, Chotu "calls" inside the app and speaks the reminder. Checked
+  // on open and every minute; snoozed/dismissed reminders stay quiet.
+  const [activeCall, setActiveCall] = useState(null);
+  const notifiedRef = useRef(new Set());
+
+  // Desktop Chotu dock state + mobile More sheet.
+  const [dockCommands, setDockCommands] = useState([]);
+  const [lastUnderstood, setLastUnderstood] = useState('');
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  // Optional shopkeeper-owned LLM relay: prompt in, strict-JSON text out.
+  // Any failure falls back to the deterministic parser inside parseEntry.
+  const relayLlm = useCallback(async (prompt) => {
+    const url = String(settings.llmRelayUrl || '').trim().replace(/\/+$/, '');
+    if (!url) throw new Error('no relay configured');
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, messages: [{ role: 'user', content: prompt }] })
+    });
+    if (!response.ok) throw new Error(`relay ${response.status}`);
+    const data = await response.json().catch(() => null);
+    if (typeof data === 'string') return data;
+    return data?.text ?? data?.content ?? data?.choices?.[0]?.message?.content ?? JSON.stringify(data);
+  }, [settings.llmRelayUrl]);
+
+  const handleCustomerRemind = useCallback((customer) => {
+    const reminder = manualReminder(customer);
+    if (reminder) setActiveCall({ reminder, mode: 'outbound' });
+  }, []);
+
+  const handleTestReminderCall = useCallback(() => {
+    const due = dueReminders({ customers, events: allEvents });
+    const first = due[0] || manualReminder([...customers].filter((c) => (c.balance || 0) > 0).sort((a, b) => b.balance - a.balance)[0]);
+    if (first) setActiveCall({ reminder: first, mode: 'incoming' });
+  }, [customers, allEvents]);
+
+  const handleCallDone = useCallback((reminder) => {
+    saveSnooze(reminderKey(reminder), Date.now() + 24 * 60 * 60 * 1000);
+    setActiveCall(null);
+  }, []);
+
+  const handleCallSnooze = useCallback((reminder) => {
+    saveSnooze(reminderKey(reminder), snoozeUntil());
+    setActiveCall(null);
+  }, []);
+
+  useEffect(() => {
+    if (!settings.reminderCallsEnabled || locked || !ready) return undefined;
+    const check = () => {
+      if (flowRef.current.mode !== 'idle') return;
+      const due = dueReminders({ customers, events: allEvents })
+        .filter((reminder) => !isSnoozed(reminderKey(reminder)));
+      if (!due.length) return;
+      const first = due[0];
+      if (settings.reminderNotifications) {
+        const key = reminderKey(first);
+        if (!notifiedRef.current.has(key)) {
+          notifiedRef.current.add(key);
+          showReminderNotification(first, lang).catch(() => {});
+        }
+      }
+      setActiveCall((current) => current || { reminder: first, mode: 'incoming' });
+    };
+    check();
+    const timer = setInterval(check, 60_000);
+    return () => clearInterval(timer);
+  }, [settings.reminderCallsEnabled, settings.reminderNotifications, locked, ready, customers, allEvents, lang]);
+
   const [readback, setReadback] = useState(null);
   const [pinGate, setPinGate] = useState(null);
   const readbackRef = useRef({ data: null, timer: null, rec: null, seq: 0 });
@@ -107,12 +179,6 @@ export default function App() {
   const clarifyCtxRef = useRef(null);
   const warmedRef = useRef(new Set());
   const recRef = useRef(null);
-  const [wakeUi, setWakeUi] = useState(null);
-  const wakeRecRef = useRef(null);
-  const wakeTimerRef = useRef(null);
-  const wakeAwaitRef = useRef(false);
-  const wakeSubmittedRef = useRef(false);
-  const wakeSawFlowRef = useRef(false);
   const sessionRef = useRef(0);
 
   // Phase 14.1 — taps, asks and reply latency.
@@ -286,6 +352,7 @@ export default function App() {
       if (draft.items?.length) data.items = draft.items.slice(0, 20).map((i) => String(i).slice(0, 40));
       if (draft.type === 'writeoff') data.reason = draft.note || 'Spoken write-off';
       else if (draft.note) data.note = draft.note;
+      if (draft.items?.length) data.items = draft.items;
       if (draft.transcript) data.transcript = draft.transcript;
 
       const event = append(draft.type, data);
@@ -550,6 +617,73 @@ export default function App() {
     }
   };
 
+  const executeVoiceManagement = (action, language) => {
+    try {
+      if (action.kind === 'export_backup') {
+        downloadTextFile('khatha-sathi-backup.json', JSON.stringify(app.exportJSON(), null, 2), 'application/json');
+      } else if (action.kind === 'export_csv') {
+        downloadTextFile('khatha-sathi.csv', app.toCSV(), 'text/csv;charset=utf-8');
+      } else if (action.kind === 'anonymize_customer') {
+        const customer = findCustomerByName(action.customerName || '', customers);
+        if (!customer) {
+          const message = t(language, 'customers.noMatch');
+          setFlow({ mode: 'voice', state: 'error', transcript: '', error: message });
+          feedback.error();
+          speakText(message, language).catch(() => {});
+          return;
+        }
+        app.anonymizeCustomer(customer.id);
+        feedback.success();
+        notify(t(language, 'voice.anonymized'), 'ok');
+        speakText(t(language, 'voice.anonymized'), language).catch(() => {});
+        setFlow(IDLE);
+        return;
+      } else if (action.kind === 'open_statement') {
+        const customer = findCustomerByName(action.customerName || '', customers);
+        if (!customer) {
+          const message = t(language, 'customers.noMatch');
+          setFlow({ mode: 'voice', state: 'error', transcript: '', error: message });
+          feedback.error();
+          speakText(message, language).catch(() => {});
+          return;
+        }
+        setFlow(IDLE);
+        navigate(`/statement/${encodeURIComponent(customer.id)}`);
+        speakText(customer.name, language).catch(() => {});
+        return;
+      } else if (action.kind === 'open_audit') {
+        setFlow(IDLE);
+        navigate('/audit');
+        return;
+      } else if (action.kind === 'open_reports') {
+        setFlow(IDLE);
+        navigate('/reports');
+        return;
+      } else {
+        return;
+      }
+      feedback.success();
+      notify(t(language, 'voice.managementDone'), 'ok');
+      speakText(t(language, 'voice.managementDone'), language).catch(() => {});
+      setFlow(IDLE);
+    } catch {
+      feedback.error();
+      notify(t(language, 'voice.error'), 'error');
+    }
+  };
+
+  const handleVoiceManagementCommand = (value, language) => {
+    const action = parseManagementVoiceCommand(value);
+    if (!action) return false;
+    if (SENSITIVE_VOICE_MANAGEMENT.includes(action.kind) && settings.pinHash) {
+      setPinGate({ language, kind: 'management', action });
+      setFlow(IDLE);
+      return true;
+    }
+    executeVoiceManagement(action, language);
+    return true;
+  };
+
   const handleVoiceCustomerCommand = (value, language) => {
     const raw = String(value || '').trim();
     const lower = raw.toLowerCase();
@@ -694,6 +828,7 @@ export default function App() {
     setFlow({ mode: 'voice', state: 'thinking', transcript: value, error: '' });
 
     if (handleVoiceCustomerCommand(value, language)) return;
+    if (handleVoiceManagementCommand(value, language)) return;
 
     // Phase 13 — safe credit check by voice: "Ramesh ko 500 aur de sakta hoon?"
     // Computed by code, spoken back; the shopkeeper still decides.
@@ -743,11 +878,13 @@ export default function App() {
         append('promise', { customerId: customer.id, amount, dueAt: promise.dueAt });
         clarifyCtxRef.current = null;
         feedback.success();
-        notify(t(language, 'collections.promiseSaved', {
+        const savedMessage = t(language, 'collections.promiseSaved', {
           name: customer.name,
           amount: rupees(amount),
           date: new Intl.DateTimeFormat(language === 'kn' ? 'kn-IN' : language === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'short' }).format(new Date(promise.dueAt))
-        }), 'ok');
+        });
+        notify(savedMessage, 'ok');
+        speakText(savedMessage, language).catch(() => {});
         setFlow(IDLE);
         return;
       } catch {
@@ -774,6 +911,10 @@ export default function App() {
         clarifyCtxRef.current = null;
         feedback.success();
         notify(t(language, 'khata.saved'), 'ok');
+        speakText(t(language, 'voice.supplierSaved', {
+          name: supplierName,
+          amount: rupees(supplierCmd.amount)
+        }), language).catch(() => {});
         setFlow(IDLE);
         navigate(`/khata/${encodeURIComponent(supplierCmd.supplierId)}`);
         return;
@@ -815,9 +956,19 @@ export default function App() {
       const parsed = await parseEntry(value, {
         customers: customers.map((c) => ({ id: c.id, name: c.name, aliases: c.aliases })),
         now: Date.now(),
-        llm: createRelayLLM(settings)
+        llm: settings.llmRelayUrl ? relayLlm : undefined
       });
       if (session !== sessionRef.current) return;
+
+      // Chotu dock (desktop): remember what was heard and what it understood.
+      setDockCommands((prev) => [{ text: value, at: Date.now() }, ...prev].slice(0, 5));
+      {
+        const who = parsed.customer?.name || parsed.customer?.candidates?.[0]?.name || '';
+        const typeLabel = parsed.type === 'payment' ? t(language, 'home.entryPayment')
+          : parsed.type === 'writeoff' ? t(language, 'home.entryWriteoff')
+            : parsed.type ? t(language, 'home.entryCredit') : parsed.intent || '';
+        setLastUnderstood([who, parsed.amount ? rupees(parsed.amount) : '', typeLabel].filter(Boolean).join(' · '));
+      }
 
       // Bulk voice: a comma/aur-separated set of name+amount segments -> review list.
       if (parsed.bulk && Array.isArray(parsed.entries) && parsed.entries.length) {
@@ -969,87 +1120,14 @@ export default function App() {
       setFlow({ mode: 'voice', state: 'error', transcript: value, error: message });
       feedback.error();
       speakText(message, language).catch(() => {});
-    } catch {
+    } catch (err) {
+      console.error('[voice-flow] handleVoiceText failed', err);
       if (session !== sessionRef.current) return;
       setFlow({ mode: 'voice', state: 'error', transcript: value, error: t(language, 'voice.error') });
       feedback.error();
     }
   };
 
-  /* ---- Phase 3: Hey Chotu Wake Mode ----
-     Wake phrase (browser or local model) lights the page; the command that
-     follows goes through handleVoiceText — the one pipeline for entries,
-     balance, analytics and clarifications. */
-  const closeWakeMode = useCallback(() => {
-    clearTimeout(wakeTimerRef.current);
-    wakeTimerRef.current = null;
-    try { wakeRecRef.current?.abort(); } catch { /* ignore */ }
-    wakeRecRef.current = null;
-    wakeAwaitRef.current = false;
-    wakeSubmittedRef.current = false;
-    wakeSawFlowRef.current = false;
-    setWakeUi(null);
-  }, []);
-
-  const submitWakeText = useCallback((text) => {
-    const value = String(text || '').trim();
-    if (!value || wakeSubmittedRef.current) return;
-    wakeSubmittedRef.current = true;
-    clearTimeout(wakeTimerRef.current);
-    try { wakeRecRef.current?.abort(); } catch { /* ignore */ }
-    wakeRecRef.current = null;
-    wakeAwaitRef.current = true;
-    wakeSawFlowRef.current = false;
-    wakeTimerRef.current = setTimeout(() => closeWakeMode(), 30000);
-    setWakeUi((s) => (s ? { stage: 'active', interim: value } : s));
-    handleVoiceText(value, lang).catch(() => {});
-  }, [lang]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const startWakeCommand = useCallback(() => {
-    clearTimeout(wakeTimerRef.current);
-    wakeTimerRef.current = setTimeout(() => closeWakeMode(), 9000);
-    if (!speechRecognitionSupport()) return;
-    const hotwords = [];
-    for (const customer of customers) {
-      if (customer.name) hotwords.push(customer.name);
-      for (const alias of customer.aliases || []) if (alias) hotwords.push(alias);
-    }
-    let errored = false;
-    const recognizer = createRecognizer({
-      lang,
-      hotwords,
-      onInterim: (text) => setWakeUi((s) => (s && s.stage === 'listening' ? { ...s, interim: text } : s)),
-      onError: () => { errored = true; },
-      onEnd: (finalText) => {
-        if (errored) { closeWakeMode(); return; }
-        if (finalText && !wakeSubmittedRef.current) submitWakeText(finalText);
-        else if (!wakeSubmittedRef.current) closeWakeMode();
-      }
-    });
-    if (!recognizer) { closeWakeMode(); return; }
-    wakeRecRef.current = recognizer;
-    recognizer.start();
-  }, [lang, customers, submitWakeText, closeWakeMode]);
-
-  const openWakeMode = useCallback(() => {
-    setWakeUi((s) => {
-      if (s) return s;
-      wakeSubmittedRef.current = false;
-      return { stage: 'listening', interim: '' };
-    });
-    feedback.success();
-    // start after state lands; the recognizer callbacks guard on wakeUi anyway
-    setTimeout(() => startWakeCommand(), 30);
-  }, [startWakeCommand]);
-
-  // Sleep back to the page underneath once the command flow finishes.
-  // wakeSawFlow guards the gap while the command is still being parsed.
-  useEffect(() => {
-    if (flow.mode !== 'idle') wakeSawFlowRef.current = true;
-    if (!wakeAwaitRef.current || !wakeSawFlowRef.current || flow.mode !== 'idle') return undefined;
-    const timer = setTimeout(() => closeWakeMode(), 700);
-    return () => clearTimeout(timer);
-  }, [flow.mode, wakeUi, closeWakeMode]);
 
   const startVoice = (languageOverride, { keepContext = false } = {}) => {
     const language = languageOverride || lang;
@@ -1169,6 +1247,8 @@ export default function App() {
         isNewCustomer: false,
         amount: null,
         amountOptions: [],
+        note: null,
+        items: [],
         needs: ['amount', ...(customer ? [] : ['customer'])],
         confidence: 1,
         transcript: ''
@@ -1177,7 +1257,7 @@ export default function App() {
   };
 
   const handleConfirm = (payload) => {
-    commitDraft(draftFromPayload(payload, customers), { language: lang });
+    commitDraft(draftFromConfirmPayload(payload, customers), { language: lang });
   };
 
   const finishOnboarding = (patch) => {
@@ -1233,8 +1313,15 @@ export default function App() {
   return (
     <div className="app">
       {!online ? <div className="offline-banner" role="status" aria-live="polite">{t(lang, 'offline.banner')}</div> : null}
+      {pendingWrites > 0 ? (
+        <div className="pending-banner" role="status" aria-live="polite">
+          {online
+            ? t(lang, 'sync.pending', { count: pendingWrites })
+            : t(lang, 'sync.queuedOffline', { count: pendingWrites })}
+        </div>
+      ) : null}
       {app.demo ? (
-        <div className="storage-banner" role="status">
+        <div className="storage-banner storage-banner--demo" role="status">
           <span>{t(lang, 'demo.banner')}</span>
         </div>
       ) : null}
@@ -1244,7 +1331,9 @@ export default function App() {
           <button type="button" className="text-btn" onClick={() => navigate('/settings')}>{t(lang, 'storage.action')}</button>
         </div>
       ) : null}
-      <main className="app__main">
+      <div className="layout">
+        <AppRail active={route.name} lang={lang} />
+        <main className="app__main">
         {route.name === 'home' ? (
           <Home lang={lang} onVoice={() => startVoice()} onManual={() => openManual()} />
         ) : null}
@@ -1254,31 +1343,45 @@ export default function App() {
             lang={lang}
             onVoice={() => startVoice()}
             onManual={openManual}
+            onRemindCall={handleCustomerRemind}
           />
         ) : null}
         {route.name === 'ask' ? <Ask lang={lang} onVoice={() => startVoice()} /> : null}
         {route.name === 'reports' ? <Reports lang={lang} /> : null}
         {route.name === 'audit' ? <AuditTrail param={route.param} lang={lang} /> : null}
         {route.name === 'disputes' ? <DisputesInbox lang={lang} /> : null}
+        {route.name === 'notifications' ? <Notifications lang={lang} /> : null}
         {route.name === 'statement' ? <Statement param={route.param} lang={lang} /> : null}
         {route.name === 'bahi' ? <BahiImport lang={lang} /> : null}
         {route.name === 'khata' ? <Suppliers param={route.param} lang={lang} /> : null}
-        {route.name === 'settings' ? <SettingsScreen lang={lang} /> : null}
+        {route.name === 'settings' ? <SettingsScreen lang={lang} onTestReminderCall={handleTestReminderCall} /> : null}
         {route.name === 'chotu' ? <Chotu lang={lang} /> : null}
-      </main>
-
-      <ChotuWake onWake={openWakeMode} />
-      {app.demo ? <DemoPanel onMishear={simulateMishear} /> : null}
-      {wakeUi ? (
-        <ChotuWakeMode
+        {route.name === 'preview' && route.param === 'tax' ? <TaxPreview lang={lang} /> : null}
+        {route.name === 'preview' && route.param === 'stock' ? <StockPreview lang={lang} /> : null}
+        {route.name === 'preview' && route.param === 'signin' ? <SignInPreview lang={lang} /> : null}
+        </main>
+        <ChotuDock
           lang={lang}
-          stage={wakeUi.stage}
-          interim={wakeUi.interim}
-          onClose={closeWakeMode}
-          onSubmitText={submitWakeText}
+          micState={flow.mode === 'voice' ? (flow.state || 'listening') : flow.mode === 'confirm' ? 'confirm' : flow.mode === 'review' ? 'review' : 'idle'}
+          transcript={flow.transcript || (dockCommands[0]?.text ?? '')}
+          understood={lastUnderstood}
+          commands={dockCommands}
+          onMic={() => startVoice()}
         />
-      ) : null}
-      <BottomNav active={route.name} lang={lang} onMic={() => startVoice()} />
+      </div>
+
+      <ChotuWake />
+      {app.demo ? <DemoPanel onMishear={simulateMishear} /> : null}
+      <ChotuOrb onUseAppVoice={() => startVoice()} />
+      <ChotuTakeover onUseAppVoice={() => startVoice()} />
+      <BottomNav
+        active={route.name}
+        lang={lang}
+        onMic={() => startVoice()}
+        onMore={() => setMoreOpen(true)}
+        moreActive={moreOpen}
+      />
+      {moreOpen ? <MoreSheet lang={lang} active={route.name} onClose={() => setMoreOpen(false)} /> : null}
 
       {flow.mode === 'review' ? (
         <div className="bulk-review" role="dialog" aria-modal="true" aria-label={t(lang, 'review.bulkTitle')}>
@@ -1291,6 +1394,17 @@ export default function App() {
             onCancel={() => setFlow(IDLE)}
           />
         </div>
+      ) : null}
+
+      {activeCall ? (
+        <ReminderCall
+          reminder={activeCall.reminder}
+          mode={activeCall.mode}
+          lang={lang}
+          onDone={handleCallDone}
+          onSnooze={handleCallSnooze}
+          onClose={() => setActiveCall(null)}
+        />
       ) : null}
 
       {flow.mode === 'voice' ? (
@@ -1345,9 +1459,10 @@ export default function App() {
           title={t(pinGate.language, pinGate.kind === 'staff' ? 'pin.staffTitle' : 'pin.sensitive')}
           onClose={() => setPinGate(null)}
           onSuccess={() => {
-            const { language, draft } = pinGate;
+            const { language, draft, action } = pinGate;
             setPinGate(null);
-            performCommit(draft, { language });
+            if (action) executeVoiceManagement(action, language);
+            else performCommit(draft, { language });
           }}
         />
       ) : null}

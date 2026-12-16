@@ -31,6 +31,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   receiptChannel: 'whatsapp',       // 'whatsapp' | 'sms'
   receiptOptOut: [],                // customerIds that opted out of receipts
   receiptRelayEndpoint: '',         // relay base URL for real delivery ('' = queued only)
+  whatsappAutoSendEnabled: false,   // Phase 4: automated provider queue (off by default)
+  stopSuppressedCustomerIds: [],    // customers who replied STOP (hard suppression)
   staffMode: false,                // staff entries tagged with staffName
   staffName: '',                    // who the shop records as "added by"
   approvalThreshold: 500,           // entries above this need owner approval when staff mode is on
@@ -39,13 +41,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
   lastBackupAt: 0,                  // last successful JSON/encrypted JSON export
   backupReminderDismissedAt: 0,     // snoozes the weekly reminder for seven days
   // Phase 12 — optional local Chotu companion (never a cloud endpoint by default)
-  chotuEnabled: false,
+  chotuEnabled: true,               // local assistant on by default; turn off in Settings
   chotuEndpoint: 'http://127.0.0.1:8790',
-  chotuWakeEnabled: false,          // wake listener for “Hey Chotu”
+  chotuWakeEnabled: true,           // “Hey Chotu” wakes the orb on any page; off in Settings
   chotuWakeMode: 'browser',         // 'browser' (Web Speech) | 'local' (offline model on the Chotu service)
   chotuVoiceLock: false,            // verify the owner’s voice before commands
-  llmEnabled: false,                // LLM draft cross-check via relay; parser stays authoritative
-  llmEndpoint: ''                   // relay base URL override (default: VITE_LLM_RELAY_URL / voice relay)
+  // Reminder calls & notifications (voice-call style due reminders)
+  reminderCallsEnabled: true,       // speak a due-reminder call in the app
+  reminderNotifications: false,     // browser notifications need a permission tap in Settings
+  llmRelayUrl: ''                   // optional own LLM relay; empty = deterministic parser only
 });
 
 const isBrowser = typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';

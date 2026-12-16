@@ -28,15 +28,30 @@ test('statement: running balance follows credits and payments', () => {
   assert.equal(s.rows[3].balance, 310);
 });
 
-test('statement: ignores non-money events (disputes, undos)', () => {
+test('statement: disputes do not change money, but undos void the target', () => {
   const events = [
     ev('a', 'credit', 100, T0),
     { id: 'x', type: 'dispute', at: T0 + 5, data: { targetId: 'a' } },
     { id: 'y', type: 'undo', at: T0 + 6, data: { targetId: 'a' } }
   ];
   const s = buildStatement({ customer: { id: 'c1', name: 'Ramesh' }, events });
-  assert.equal(s.count, 1);
-  assert.equal(s.close, 100);
+  assert.equal(s.count, 0);
+  assert.equal(s.close, 0);
+});
+
+test('statement: corrections change amount/type/customer in the effective statement', () => {
+  const events = [
+    { ...ev('a', 'credit', 340, T0), seq: 1 },
+    { id: 'cx', type: 'correction', seq: 2, at: T0 + 10, data: { targetId: 'a', patch: { amount: 300, type: 'payment' }, reason: 'wrong kind' } },
+    { id: 'cy', type: 'correction', seq: 3, at: T0 + 20, data: { targetId: 'a', patch: { customerId: 'c2' }, reason: 'wrong customer' } }
+  ];
+  const before = buildStatement({ customer: { id: 'c1' }, events });
+  assert.equal(before.count, 0, 'entry corrected to another customer leaves this statement');
+  const after = buildStatement({ customer: { id: 'c2' }, events });
+  assert.equal(after.count, 1);
+  assert.equal(after.paid, 300);
+  assert.equal(after.close, -300);
+  assert.equal(after.rows[0].event.data.amount, 300);
 });
 
 test('statement: sorts out-of-order events by date', () => {

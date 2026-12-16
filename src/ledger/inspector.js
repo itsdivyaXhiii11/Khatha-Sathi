@@ -167,7 +167,7 @@ function renderEvents(events, d) {
       el('td', { class: 'type' }, el('span', { class: `pill ${ev.type}` }, ev.type)),
       el('td', {}, names.get(ev.data.customerId || ev.data.patch?.customerId) || '—'),
       el('td', { class: 'num' }, ev.data.amount ? rupees(ev.data.amount) : '—'),
-      el('td', {}, ev.data.reason || ev.data.note || ev.data.body || ''),
+      el('td', {}, ev.data.reason || ev.data.note || ev.data.body || (ev.data.items || []).join(', ')),
       el('td', { class: 'mono hash', title: `${ev.prev} → ${ev.hash}` }, `${ev.hash.slice(0, 10)}…`)
     );
     tr.addEventListener('click', () => openDrawer(ev.id));
@@ -270,6 +270,7 @@ function openDrawer(eventId) {
     ['Amount', ev.data.amount ? rupees(ev.data.amount) : '—'],
     ['Reason', ev.data.reason || '—'],
     ['Note', ev.data.note || '—'],
+    ['Items', (ev.data.items || []).join(', ') || '—'],
     ['Transcript', ev.data.transcript || '—'],
     ['Actor', ev.actor],
     ['Hash', ev.hash],

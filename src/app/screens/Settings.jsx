@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Lock, Download, Upload, Shield, Trash2, Plus, X, FileJson, FileSpreadsheet, KeyRound, Mic, UserCog, MessageSquareText, Bot, RefreshCw, Gauge, GraduationCap, Wallet, MessageCircle } from 'lucide-react';
+import { ArrowLeft, Lock, Download, Upload, Shield, Trash2, Plus, X, FileJson, FileSpreadsheet, KeyRound, Mic, UserCog, MessageSquareText, Bot, RefreshCw, Gauge, GraduationCap, PhoneCall, Bell, Wallet, MessageCircle } from 'lucide-react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
 import { feedback } from '../lib/feedback.js';
 import { hashPin, isPinSet } from '../lib/settings.js';
 import { encryptJson, decryptJson } from '../lib/crypto.js';
-import { saveLedgerSnapshot, clearLedgerStorage } from '../lib/secureStore.js';
-import { clearAnchor } from '../lib/anchor.js';
+import { saveLedgerSnapshot } from '../lib/secureStore.js';
 import LanguageToggle from '../components/LanguageToggle.jsx';
 import Button from '../components/Button.jsx';
 import { navigate } from '../lib/router.js';
@@ -20,6 +19,7 @@ import {
 import { wakePhraseSupported } from '../lib/wake.js';
 import { receiptRelayHealth } from '../lib/receiptDelivery.js';
 import { waLink } from '../lib/statement.js';
+import { buildSyncPayload, planSyncMerge, compareLogs, queuedReceipts } from '../lib/sync.js';
 
 function download(filename, content, type) {
   const blob = new Blob([content], { type });
@@ -29,7 +29,7 @@ function download(filename, content, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function Settings({ lang }) {
+export default function Settings({ lang, onTestReminderCall }) {
   const { settings, updateSettings, setLanguage, exportJSON, toCSV, notify, demo, ledger, setPinCode, getMessages, creditConfig, updateCreditConfig, customers, updateCustomer, syncBackend, sendQueuedReceipts } = useApp();
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
@@ -46,7 +46,6 @@ export default function Settings({ lang }) {
   const [paytmTools, setPaytmTools] = useState([]);
   const [paytmBusy, setPaytmBusy] = useState(false);
   const paytmPollRef = useRef(null);
-  const [llmEndpointDraft, setLlmEndpointDraft] = useState(settings.llmEndpoint || '');
   // Phase 13 — credit rules + Learn Your Shop
   const [termsDays, setTermsDays] = useState(String(creditConfig.termsDays));
   const [graceDays, setGraceDays] = useState(String(creditConfig.graceDays));
@@ -139,8 +138,8 @@ export default function Settings({ lang }) {
         supplierEvents: snapshot.supplierEvents || [],
         extras: snapshot.extras || {}
       });
-      await clearLedgerStorage();
-      clearAnchor();
+      // Save over the current snapshot only after the restored ledger verifies;
+      // never create a window where a failed write has already erased the old data.
       await saveLedgerSnapshot(snapshot, { pin: null });
       notify(t(lang, 'settings.restored'), 'ok');
       feedback.success();
@@ -165,6 +164,90 @@ export default function Settings({ lang }) {
   const setReceiptChannel = (channel) => {
     feedback.tap();
     updateSettings({ receiptChannel: channel });
+  };
+
+  const [syncPlan, setSyncPlan] = useState(null);
+  const [offlineResults, setOfflineResults] = useState(null);
+  const syncFileRef = useRef(null);
+
+  const exportSync = () => {
+    feedback.tap();
+    download('khatha-sync.json', JSON.stringify(buildSyncPayload(ledger.exportJSON())), 'application/json');
+    notify(t(lang, 'common.done'), 'ok');
+  };
+
+  const importSync = async (file) => {
+    try {
+      const payload = JSON.parse(await file.text());
+      const plan = planSyncMerge(ledger.exportJSON(), payload);
+      setSyncPlan(plan);
+      if (plan.status === 'invalid') notify(t(lang, 'sync.planInvalid'), 'error');
+    } catch {
+      setSyncPlan({ status: 'invalid' });
+      notify(t(lang, 'sync.planInvalid'), 'error');
+    }
+  };
+
+  const applySync = async () => {
+    if (syncPlan?.status !== 'fast-forward') return;
+    try {
+      await saveLedgerSnapshot(syncPlan.snapshot, { pin: null });
+      notify(t(lang, 'sync.applied', { count: syncPlan.newEvents }), 'ok');
+      feedback.success();
+      window.setTimeout(() => window.location.reload(), 400);
+    } catch {
+      notify(t(lang, 'settings.restoreFailed'), 'error');
+      feedback.error();
+    }
+  };
+
+  const runOfflineCheck = async () => {
+    feedback.tap();
+    const results = [];
+    try {
+      const registration = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+      results.push({ key: 'sw', ok: Boolean(registration) });
+    } catch { results.push({ key: 'sw', ok: false }); }
+    try {
+      const estimate = await navigator.storage?.estimate?.();
+      results.push({ key: 'storage', ok: estimate ? (estimate.quota || 0) > (estimate.usage || 0) : false });
+    } catch { results.push({ key: 'storage', ok: false }); }
+    try {
+      results.push({ key: 'persisted', ok: Boolean(await navigator.storage?.persisted?.()) });
+    } catch { results.push({ key: 'persisted', ok: false }); }
+    try {
+      await new Promise((resolve, reject) => {
+        const request = window.indexedDB.open('ks-offline-probe', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('kv');
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put('ok', 'probe');
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onerror = () => { db.close(); reject(tx.error); };
+        };
+        request.onerror = () => reject(request.error);
+      });
+      results.push({ key: 'idb', ok: true });
+    } catch { results.push({ key: 'idb', ok: false }); }
+    setOfflineResults(results);
+  };
+
+  const toggleNotifications = async () => {
+    feedback.tap();
+    if (!settings.reminderNotifications) {
+      if (!('Notification' in window)) {
+        notify(t(lang, 'settings.notificationsBlocked'), 'error');
+        return;
+      }
+      const permission = await Notification.requestPermission().catch(() => 'denied');
+      if (permission !== 'granted') {
+        notify(t(lang, 'settings.notificationsBlocked'), 'error');
+        return;
+      }
+    }
+    updateSettings({ reminderNotifications: !settings.reminderNotifications });
+    notify(t(lang, 'common.done'), 'ok');
   };
 
   const saveStaffMode = () => {
@@ -484,6 +567,16 @@ export default function Settings({ lang }) {
               </button>
               <button type="button" className="btn btn--primary btn--sm" onClick={() => navigate('/chotu')}>{t(lang, 'chotu.open')}</button>
             </div>
+            <label className="field-label" htmlFor="llm-relay">{t(lang, 'settings.llmRelay')}</label>
+            <input
+              id="llm-relay"
+              className="plain-input"
+              value={settings.llmRelayUrl || ''}
+              onChange={(event) => updateSettings({ llmRelayUrl: event.target.value })}
+              placeholder="https://your-relay.example/chat"
+              autoComplete="off"
+            />
+            <p className="small muted">{t(lang, 'settings.llmRelayHint')}</p>
             {chotuStatus?.state === 'ok' ? <p className="small chotu-settings__ok">{t(lang, 'chotu.connected')}</p> : null}
             {chotuStatus?.state === 'offline' ? <p className="small chotu-settings__error">{t(lang, 'chotu.offline')} · {chotuStatus.error}</p> : null}
             <div className="setting-row">
@@ -585,39 +678,6 @@ export default function Settings({ lang }) {
       </section>
 
       <section className="settings-card">
-        <h2>{t(lang, 'settings.llmTitle')}</h2>
-        <p className="small muted">{t(lang, 'settings.llmHint')}</p>
-        <div className="setting-row">
-          <div className="setting-row__text">
-            <strong>{t(lang, 'settings.llmEnable')}</strong>
-          </div>
-          <button
-            type="button"
-            className={`btn btn--sm ${settings.llmEnabled ? 'btn--primary' : 'btn--secondary'}`}
-            role="switch"
-            aria-checked={Boolean(settings.llmEnabled)}
-            onClick={() => { feedback.tap(); updateSettings({ llmEnabled: !settings.llmEnabled }); }}
-          >
-            {settings.llmEnabled ? t(lang, 'settings.on') : t(lang, 'settings.off')}
-          </button>
-        </div>
-        <label className="field-label" htmlFor="llm-endpoint">{t(lang, 'settings.llmEndpoint')}</label>
-        <input
-          id="llm-endpoint"
-          className="plain-input"
-          value={llmEndpointDraft}
-          onChange={(event) => setLlmEndpointDraft(event.target.value)}
-          placeholder="http://localhost:8787"
-          autoComplete="off"
-        />
-        <button type="button" className="btn btn--secondary btn--sm" onClick={() => {
-          updateSettings({ llmEndpoint: llmEndpointDraft.trim().replace(/\/+$/, '') });
-          feedback.success();
-          notify(t(lang, 'common.done'), 'ok');
-        }}>{t(lang, 'common.save')}</button>
-      </section>
-
-      <section className="settings-card">
         <h2><Lock size={18} /> {t(lang, 'settings.pinTitle')}</h2>
         <p className="small muted">{isPinSet(settings) ? t(lang, 'settings.pinSet') : t(lang, 'settings.pinNotSet')}</p>
         <div className="form-stack">
@@ -658,6 +718,79 @@ export default function Settings({ lang }) {
           <button type="button" className="report-action" onClick={() => fileRef.current?.click()}><Upload size={21} /><span>{t(lang, 'settings.restore')}</span></button>
         </div>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) restoreFile(f); e.target.value = ''; }} />
+      </section>
+
+      <section className="settings-card">
+        <h2><RefreshCw size={18} /> {t(lang, 'sync.title')}</h2>
+        <p className="small muted">{t(lang, 'sync.hint')}</p>
+        <div className="report-actions">
+          <button type="button" className="report-action" onClick={exportSync}><Download size={21} /><span>{t(lang, 'sync.export')}</span></button>
+          <button type="button" className="report-action" onClick={() => syncFileRef.current?.click()}><Upload size={21} /><span>{t(lang, 'sync.import')}</span></button>
+        </div>
+        <input ref={syncFileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importSync(f); e.target.value = ''; }} />
+        {syncPlan ? (
+          <div className="sync-plan">
+            {syncPlan.status === 'fast-forward' ? (
+              <>
+                <p className="small">{t(lang, 'sync.planFastForward', { count: syncPlan.newEvents })}</p>
+                <button type="button" className="btn btn--primary btn--sm" onClick={applySync}>{t(lang, 'sync.apply')}</button>
+              </>
+            ) : syncPlan.status === 'up-to-date' ? (
+              <p className="small muted">{t(lang, 'sync.planUpToDate')}</p>
+            ) : syncPlan.status === 'diverged' ? (
+              <p className="small" role="alert">{t(lang, 'sync.planDiverged')}</p>
+            ) : (
+              <p className="small" role="alert">{t(lang, 'sync.planInvalid')}</p>
+            )}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="settings-card">
+        <h2><RefreshCw size={18} /> {t(lang, 'settings.syncTitle')}</h2>
+        <p className="small muted">{t(lang, 'settings.syncHint')}</p>
+        <div className="form-stack">
+          <label className="field-label" htmlFor="sync-url">{t(lang, 'settings.syncUrl')}</label>
+          <input id="sync-url" className="plain-input" value={syncUrlDraft} onChange={(e) => setSyncUrlDraft(e.target.value)} placeholder="http://localhost:8000" autoComplete="off" />
+          <label className="field-label" htmlFor="sync-shop">{t(lang, 'settings.syncShopId')}</label>
+          <input id="sync-shop" className="plain-input" value={syncShopDraft} onChange={(e) => setSyncShopDraft(e.target.value)} placeholder={ledger?.shop?.id || 'shop_demo'} autoComplete="off" />
+          <div className="setting-row">
+            <div className="setting-row__text">
+              <strong>{t(lang, 'settings.autoSync')}</strong>
+              <span className="small muted">
+                {settings.lastSyncAt ? t(lang, 'settings.lastSync', { date: new Date(settings.lastSyncAt).toLocaleString() }) : t(lang, 'settings.neverSynced')}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={`switch${settings.autoSync ? ' is-on' : ''}`}
+              role="switch"
+              aria-checked={Boolean(settings.autoSync)}
+              onClick={() => { feedback.tap(); updateSettings({ autoSync: !settings.autoSync }); }}
+            >
+              <span />
+            </button>
+          </div>
+          <Button type="button" variant="primary" icon={RefreshCw} onClick={runSyncNow} disabled={syncBusy}>
+            {t(lang, 'settings.syncNow')}
+          </Button>
+        </div>
+      </section>
+
+      <section className="settings-card">
+        <h2><Shield size={18} /> {t(lang, 'offlinecheck.title')}</h2>
+        <p className="small muted">{t(lang, 'offlinecheck.hint')}</p>
+        <button type="button" className="btn btn--secondary btn--sm" onClick={runOfflineCheck}>{t(lang, 'offlinecheck.run')}</button>
+        {offlineResults ? (
+          <ul className="history-list">
+            {offlineResults.map((result) => (
+              <li key={result.key} className="history-row">
+                <span>{t(lang, `offlinecheck.${result.key}`)}</span>
+                <strong>{result.ok ? t(lang, 'offlinecheck.yes') : t(lang, 'offlinecheck.no')}</strong>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </section>
 
       <section className="settings-card">
@@ -726,34 +859,42 @@ export default function Settings({ lang }) {
       </section>
 
       <section className="settings-card">
-        <h2><RefreshCw size={18} /> {t(lang, 'settings.syncTitle')}</h2>
-        <p className="small muted">{t(lang, 'settings.syncHint')}</p>
-        <div className="form-stack">
-          <label className="field-label" htmlFor="sync-url">{t(lang, 'settings.syncUrl')}</label>
-          <input id="sync-url" className="plain-input" value={syncUrlDraft} onChange={(e) => setSyncUrlDraft(e.target.value)} placeholder="http://localhost:8000" autoComplete="off" />
-          <label className="field-label" htmlFor="sync-shop">{t(lang, 'settings.syncShopId')}</label>
-          <input id="sync-shop" className="plain-input" value={syncShopDraft} onChange={(e) => setSyncShopDraft(e.target.value)} placeholder={ledger?.shop?.id || 'shop_demo'} autoComplete="off" />
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t(lang, 'settings.autoSync')}</strong>
-              <span className="small muted">
-                {settings.lastSyncAt ? t(lang, 'settings.lastSync', { date: new Date(settings.lastSyncAt).toLocaleString() }) : t(lang, 'settings.neverSynced')}
-              </span>
-            </div>
-            <button
-              type="button"
-              className={`switch${settings.autoSync ? ' is-on' : ''}`}
-              role="switch"
-              aria-checked={Boolean(settings.autoSync)}
-              onClick={() => { feedback.tap(); updateSettings({ autoSync: !settings.autoSync }); }}
-            >
-              <span />
-            </button>
+        <h2><PhoneCall size={18} /> {t(lang, 'settings.reminderTitle')}</h2>
+        <p className="small muted">{t(lang, 'settings.reminderCallsHint')}</p>
+        <div className="setting-row">
+          <div className="setting-row__text">
+            <strong>{t(lang, 'settings.reminderCalls')}</strong>
           </div>
-          <Button type="button" variant="primary" icon={RefreshCw} onClick={runSyncNow} disabled={syncBusy}>
-            {t(lang, 'settings.syncNow')}
-          </Button>
+          <button
+            type="button"
+            className={`btn btn--sm ${settings.reminderCallsEnabled ? 'btn--primary' : 'btn--secondary'}`}
+            role="switch"
+            aria-checked={Boolean(settings.reminderCallsEnabled)}
+            onClick={() => { feedback.tap(); updateSettings({ reminderCallsEnabled: !settings.reminderCallsEnabled }); }}
+          >
+            {settings.reminderCallsEnabled ? t(lang, 'receipts.on') : t(lang, 'receipts.off')}
+          </button>
         </div>
+        <div className="setting-row">
+          <div className="setting-row__text">
+            <strong><Bell size={14} /> {t(lang, 'settings.notifications')}</strong>
+            <span className="small muted">{t(lang, 'settings.notificationsHint')}</span>
+          </div>
+          <button
+            type="button"
+            className={`btn btn--sm ${settings.reminderNotifications ? 'btn--primary' : 'btn--secondary'}`}
+            role="switch"
+            aria-checked={Boolean(settings.reminderNotifications)}
+            onClick={toggleNotifications}
+          >
+            {settings.reminderNotifications ? t(lang, 'receipts.on') : t(lang, 'receipts.off')}
+          </button>
+        </div>
+        {onTestReminderCall ? (
+          <button type="button" className="btn btn--secondary btn--sm" onClick={() => { feedback.mic(); onTestReminderCall(); }}>
+            <PhoneCall size={16} /> {t(lang, 'settings.testCall')}
+          </button>
+        ) : null}
       </section>
 
       <section className="settings-card">

@@ -5,7 +5,11 @@
 //   resolveCustomer('Shanti ka do sau udhaar', customers)
 //   -> { ambiguous: true, candidates: [Shanti 1.0, Shanta 0.9], ask: 'Kaunse Shanti?' }
 
-const CASE_SUFFIXES = ['ನಿಗೂ', 'ಳಿಗೆ', 'ನಿಗೆ', 'ಗೂ', 'ಗೆ', 'ಯದ', 'ನಿಗ', 'ಳಿಗ', 'ಯ', 'ನ', 'ಳ', 'ಗ', 'ದ'];
+// Script case endings, then romanised Kannada dative ('Rameshge', 'Shantige').
+// Latin suffixes are last so stripCaseSuffix picks them for Latin tokens; stripVariants
+// only offers them when the stem stays >= 5 chars, so a new customer actually named
+// e.g. "George" is never truncated to "Geor".
+const CASE_SUFFIXES = ['ನಿಗೂ', 'ಳಿಗೆ', 'ನಿಗೆ', 'ಗೂ', 'ಗೆ', 'ಯದ', 'ನಿಗ', 'ಳಿಗ', 'ಯ', 'ನ', 'ಳ', 'ಗ', 'ದ', 'ige', 'ge'];
 const POSTPOSITIONS = new Set([
   'ka', 'ki', 'ke', 'ne', 'ko', 'se', 'me', 'mein', 'kaa', 'kii', 'na', 'ni', 'nu',
   'का', 'की', 'के', 'ने', 'को', 'से', 'में', 'ना', 'को', 'ಅವರ', 'ಜೊತೆ'
@@ -23,8 +27,10 @@ const STOP = new Set([
   'hata', 'hatao', 'galat', 'sahi', 'nahi', 'na', 'writeoff', 'write', 'off', 'maaf', 'muaf', 'chhod',
   'rupaye', 'rupees', 'rupee', 'rupay', 'rs', 'inr', 'for', 'and', 'the', 'to', 'of', 'a', 'an',
   'aur', 'और', 'के', 'लिए', 'वाला', 'वाली', 'kul', 'कुल',
-  'ಉಧಾರ', 'ಉಧಾರ', 'ರೂಪಾಯಿ', 'ರೂಪಾಯಿಗೆ', 'ಕೊಟ್ಟರು', 'ಎಷ್ಟು', 'ಬಾಕಿ', 'ಹಿಸಾಬ್', 'ಒಟ್ಟು', 'ಇದೆ',
-  'ಹೇಳಿ', 'ಮತ್ತು', 'ಜಮಾ', 'ಚುಕ್ತಾ', 'ಮಾಡಿದರು', 'ಹಿಂದಿರುಗಿಸಿದರು', 'ಅಳಿಸಿ', 'ತಪ್ಪು', 'ಆ', 'ವಿಷಯ',
+  'ಉಧಾರ', 'ಉಧಾರ', 'ರೂಪಾಯಿ', 'ರೂಪಾಯಿಗೆ', 'ಕೊಟ್ಟರು', 'ಕೊಟ್ಟನು', 'ಕೊಟ್ಟಳು', 'ಕೊಟ್ಟಿದ್ದಾರೆ', 'ಕೊಟ್ಟಿದ್ದಾನೆ', 'ಎಷ್ಟು', 'ಬಾಕಿ', 'ಹಿಸಾಬ್', 'ಒಟ್ಟು', 'ಇದೆ',
+  'ಹೇಳಿ', 'ಮತ್ತು', 'ಜಮಾ', 'ಚುಕ್ತಾ', 'ಮಾಡಿದರು', 'ಅವರು', 'ಪಾವತಿ', 'ಪಾವತಿಸಿದರು', 'ಪಾವತಿಸಿದ', 'ಕಟ್ಟಿದರು', 'ತೀರಿಸಿದರು',
+  'ಹಿಂದಿರುಗಿಸಿದರು', 'ಹಿಂದಿರುಗಿಸಿದ', 'ಅಳಿಸಿ', 'ತಪ್ಪು', 'ಆ', 'ವಿಷಯ',
+  'paavathi', 'pavathi', 'paavathisidaru', 'kattidaru', 'theerisidaru', 'kottaru',
   'ಬರೆಯಿರಿ', 'ಸಾಲ', 'ಮನ್ನಿಸಿ', 'ರದ್ದು',
   'ಅಲ್ಲ', 'ಇಲ್ಲ', 'ಅಲ್ಲಾ', 'ಇಲ್ಲಾ', 'ಬೇಡ', 'alla', 'illa', 'illaa', 'beda'
 ].map(normalizeName));
@@ -52,6 +58,8 @@ function stripVariants(token) {
   for (const suffix of CASE_SUFFIXES) {
     // Suffixes are matched after marks are removed, e.g. ನಿಗೆ → ನಿಗ.
     const plain = normalizeName(suffix);
+    // Romanised dative ('ge'/'ige'): only strip from a stem of >= 5 chars ("George" stays "George").
+    if (/^[a-z]+$/.test(plain) && token.length - plain.length < 5) continue;
     if (plain.length < token.length && token.endsWith(plain)) {
       out.add(token.slice(0, -plain.length));
     }

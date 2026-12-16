@@ -22,9 +22,10 @@ export default function Statement({ param, lang }) {
   }, [ledger, param, version]);
 
   const rows = useMemo(() => {
-    const src = view?.events || (events || []).filter((e) => e.data?.customerId === param);
-    return buildStatement({ customer, events: src, shop: settings?.shopName || '' });
-  }, [view, events, param, customer, settings]);
+    // Pass the full log: buildStatement applies corrections/undos and keeps only this
+    // customer's currently effective entries (including entries corrected into them).
+    return buildStatement({ customer, events: events || view?.events || [], shop: settings?.shopName || '' });
+  }, [view, events, customer, settings]);
 
   if (!customer) {
     return (

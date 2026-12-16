@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { X, Check, UserPlus, Pencil, ArrowRight } from 'lucide-react';
+import { X, Check, UserPlus, Pencil, ArrowRight, Plus } from 'lucide-react';
 import Sheet from './Sheet.jsx';
 import Avatar from './Avatar.jsx';
 import { t } from '../lib/i18n.js';
@@ -19,6 +19,8 @@ export default function ConfirmSheet({ draft, lang, customers, onClose, onConfir
   const [selectedId, setSelectedId] = useState(draft?.customer?.id || null);
   const [query, setQuery] = useState(draft?.customer?.name || '');
   const [note, setNote] = useState('');
+  const [items, setItems] = useState(() => (Array.isArray(draft?.items) ? draft.items.slice(0, 20) : []));
+  const [itemInput, setItemInput] = useState('');
   const [error, setError] = useState('');
   const [editingCustomer, setEditingCustomer] = useState(!draft?.customer?.id && !draft?.isNewCustomer);
   const [isNewChoice, setIsNewChoice] = useState(Boolean(draft?.isNewCustomer && draft?.customer?.name));
@@ -57,6 +59,24 @@ export default function ConfirmSheet({ draft, lang, customers, onClose, onConfir
     setIsNewChoice(true);
   };
 
+  const addItem = () => {
+    const item = itemInput.trim().slice(0, 40);
+    if (!item) return;
+    if (items.some((existing) => existing.toLowerCase() === item.toLowerCase())) {
+      setItemInput('');
+      return;
+    }
+    if (items.length >= 20) return;
+    feedback.tap();
+    setItems((current) => [...current, item]);
+    setItemInput('');
+  };
+
+  const removeItem = (item) => {
+    feedback.tap();
+    setItems((current) => current.filter((existing) => existing !== item));
+  };
+
   const submit = (event) => {
     event?.preventDefault?.();
     const cleanQuery = query.trim();
@@ -82,8 +102,8 @@ export default function ConfirmSheet({ draft, lang, customers, onClose, onConfir
       customerId: selectedId || null,
       newCustomerName: selectedId ? null : cleanQuery,
       note: note.trim() || null,
-      transcript: draft?.transcript || '',
-      items: Array.isArray(draft?.items) ? draft.items.slice(0, 20).map((i) => String(i).slice(0, 40)) : []
+      items: items.slice(0, 20).map((i) => String(i).slice(0, 40)),
+      transcript: draft?.transcript || ''
     });
   };
 
@@ -247,16 +267,39 @@ export default function ConfirmSheet({ draft, lang, customers, onClose, onConfir
         )}
       </div>
 
-      {Array.isArray(draft?.items) && draft.items.length ? (
-        <div className="confirm-section confirm-section--items">
-          <span className="field-label">{t(lang, 'confirm.items')}</span>
-          <ul className="confirm-items">
-            {draft.items.slice(0, 20).map((item, i) => (
-              <li key={i} className="confirm-items__row">{item}</li>
+      <div className="confirm-section">
+        <span className="field-label">{t(lang, 'confirm.items')}</span>
+        {items.length ? (
+          <div className="alias-chips">
+            {items.map((item) => (
+              <span key={item} className="chip chip--static">
+                {item}
+                <button type="button" className="chip__x" onClick={() => removeItem(item)} aria-label={t(lang, 'confirm.removeItem', { item })}>×</button>
+              </span>
             ))}
-          </ul>
+          </div>
+        ) : null}
+        <div className="alias-row">
+          <input
+            className="plain-input"
+            value={itemInput}
+            onChange={(e) => setItemInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addItem();
+              }
+            }}
+            placeholder={t(lang, 'confirm.itemPlaceholder')}
+            maxLength={40}
+            autoComplete="off"
+            aria-label={t(lang, 'confirm.itemPlaceholder')}
+          />
+          <button type="button" className="btn btn--secondary btn--sm" onClick={addItem} disabled={!itemInput.trim()}>
+            <Plus size={16} /> {t(lang, 'confirm.addItem')}
+          </button>
         </div>
-      ) : null}
+      </div>
 
       <div className="confirm-section">
         <label className="field-label" htmlFor="confirm-note">

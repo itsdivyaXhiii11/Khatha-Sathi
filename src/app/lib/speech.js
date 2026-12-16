@@ -38,6 +38,7 @@ function createBrowserRecognizer({ lang = 'hi', onInterim, onFinal, onEnd, onErr
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const rec = new SR();
   let finalText = '';
+  let interimText = '';
   let aborted = false;
   let ended = false;
 
@@ -54,6 +55,7 @@ function createBrowserRecognizer({ lang = 'hi', onInterim, onFinal, onEnd, onErr
       if (result.isFinal) finalText = `${finalText} ${text}`.trim();
       else interim += text;
     }
+    interimText = interim;
     onInterim?.(`${finalText} ${interim}`.trim());
   };
 
@@ -64,7 +66,10 @@ function createBrowserRecognizer({ lang = 'hi', onInterim, onFinal, onEnd, onErr
   rec.onend = () => {
     if (aborted || ended) return;
     ended = true;
-    const value = finalText.trim();
+    // Chrome often ends a stopped/short utterance with the result still
+    // interim. Salvaging it beats reporting "I did not hear anything" for
+    // words the user demonstrably said.
+    const value = finalText.trim() || interimText.trim();
     onFinal?.(value);
     onEnd?.(value);
   };
@@ -91,13 +96,72 @@ function createBrowserRecognizer({ lang = 'hi', onInterim, onFinal, onEnd, onErr
 }
 
 /**
+ * Wrap a primary recognizer with a one-shot fallback: if the primary ends
+ * having heard nothing (relay down, Gnani error, silent timeout) and the
+ * user did not press stop, hand over to the fallback (browser speech)
+ * instead of reporting failure. The primary's error is swallowed unless
+ * the fallback is unavailable or also fails — its own callbacks then
+ * report the outcome. Factories are injected so this is unit-testable.
+ */
+export function createRecognizerWithFallback({ makePrimary, makeBrowser, callbacks = {} }) {
+  const { onInterim, onFinal, onEnd, onError, onStatus } = callbacks;
+  let active = null;
+  let sawText = false;
+  let ended = false;
+  let stopped = false;
+  let pendingError = null;
+
+  const primary = makePrimary({
+    onInterim: (text) => { if (text) sawText = true; onInterim?.(text); },
+    onFinal: (text) => { if (text) onFinal?.(text); },
+    onError: (code) => { pendingError = code; },
+    onStatus,
+    onEnd: (text) => {
+      if (ended) return;
+      if (text) {
+        ended = true;
+        onEnd?.(text);
+        return;
+      }
+      if (!sawText && !stopped) {
+        const fallback = makeBrowser?.();
+        if (fallback) {
+          active = fallback;
+          fallback.start();
+          return;
+        }
+      }
+      ended = true;
+      if (pendingError) onError?.(pendingError);
+      onEnd?.('');
+    }
+  });
+  // Primary could not even be created (no WebSocket/mediaDevices): go
+  // straight to the fallback, matching createRecognizer's old behaviour.
+  active = primary || makeBrowser?.() || null;
+
+  return {
+    provider: 'auto',
+    start() { return active?.start(); },
+    stop() { stopped = true; active?.stop(); },
+    abort() { stopped = true; active?.abort(); }
+  };
+}
+
+/**
  * Start one recognition session. `hotwords` are forwarded to Gnani as keyterms.
  * Returns a handle or null when neither provider can listen.
  */
 export function createRecognizer({ lang = 'hi', hotwords = [], ...callbacks } = {}) {
   if (gnaniConfigured()) {
-    const gnani = createGnaniRecognizer({ lang, hotwords, ...callbacks });
-    if (gnani) return gnani;
+    const gnani = createRecognizerWithFallback({
+      makePrimary: (cbs) => createGnaniRecognizer({ lang, hotwords, ...cbs }),
+      makeBrowser: () => (browserRecognitionSupport()
+        ? createBrowserRecognizer({ lang, ...callbacks })
+        : null),
+      callbacks
+    });
+    return gnani;
   }
   return createBrowserRecognizer({ lang, ...callbacks });
 }

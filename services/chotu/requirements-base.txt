@@ -1,0 +1,9 @@
+# Light runtime for the Chotu local service (chat + Gnani STT/TTS proxy).
+# Voice verification (ECAPA) additionally needs requirements.txt (torch/speechbrain).
+fastapi>=0.115,<1
+uvicorn[standard]>=0.34,<1
+python-multipart>=0.0.20,<1
+python-dotenv>=1.0,<2
+pydantic>=2.10,<3
+requests>=2.32,<3
+openai>=1.60,<2

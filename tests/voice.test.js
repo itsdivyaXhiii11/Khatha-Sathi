@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 
 import { gateFor, clarifyFor, isCancelPhrase, isYesPhrase, isNoPhrase, readbackFor } from '../src/app/lib/voice/gate.js';
 import { findUndoTarget, findCorrectionTarget, buildCorrectionPatch, liveTargets } from '../src/app/lib/voice/targets.js';
-import { parseGnaniMessage, hotwordPayload } from '../src/app/lib/voice/gnani.js';
+import { parseGnaniMessage, hotwordPayload, takeFrames, padFrame, COMMIT_SETTLE_MS } from '../src/app/lib/voice/gnani.js';
+import { createRecognizer, createRecognizerWithFallback } from '../src/app/lib/speech.js';
 import { putCachedPhrase, getCachedPhrase, speechCacheSize, clearSpeechCache } from '../src/app/lib/voice/tts.js';
 import { wordErrorRate, entryCorrect, summarize } from '../scripts/noise-lib.mjs';
 
@@ -186,4 +187,141 @@ test('noise helpers: WER is word-level and entry correctness follows intent/amou
   ]);
   assert.equal(summary[0].entryCorrectRate, 0.5);
   assert.equal(summary[0].wer, 0.2);
+});
+
+/* ------------------------------------------------- heard-nothing regressions */
+
+test('gnani frames: stop() flush loses no buffered audio', () => {
+  const { frames, pending } = takeFrames(new Uint8Array(2500));
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0].length, 1024);
+  assert.equal(pending.length, 452);
+  const padded = padFrame(pending);
+  assert.equal(padded.length, 1024);
+  assert.deepEqual(takeFrames(new Uint8Array(10)).frames, []);
+  // The post-commit wait must comfortably cover Gnani's final latency.
+  assert.ok(COMMIT_SETTLE_MS >= 3000, `COMMIT_SETTLE_MS=${COMMIT_SETTLE_MS}`);
+});
+
+const fakeHandle = () => ({
+  started: false,
+  stopped: false,
+  start() { this.started = true; return true; },
+  stop() { this.stopped = true; },
+  abort() { this.stopped = true; }
+});
+
+test('fallback: silent Gnani failure hands over to browser speech instead of heard-nothing', () => {
+  const seen = { interim: [], final: [], end: [], error: [] };
+  const callbacks = {
+    onInterim: (t) => seen.interim.push(t),
+    onFinal: (t) => seen.final.push(t),
+    onEnd: (t) => seen.end.push(t),
+    onError: (c) => seen.error.push(c)
+  };
+  let primaryCbs = null;
+  let browserStarts = 0;
+  const rec = createRecognizerWithFallback({
+    callbacks,
+    makePrimary: (cbs) => { primaryCbs = cbs; return fakeHandle(); },
+    makeBrowser: () => ({
+      start() { browserStarts += 1; callbacks.onFinal?.('Ramesh ka 340 udhaar'); callbacks.onEnd?.('Ramesh ka 340 udhaar'); return true; },
+      stop() {}, abort() {}
+    })
+  });
+  rec.start();
+  // Gnani: network error, then finish('') — exactly finish() in gnani.js order.
+  primaryCbs.onError('network');
+  primaryCbs.onFinal('');
+  primaryCbs.onEnd('');
+  assert.equal(browserStarts, 1, 'browser fallback started');
+  assert.deepEqual(seen.error, [], 'primary error swallowed while fallback runs');
+  assert.deepEqual(seen.final, ['Ramesh ka 340 udhaar']);
+  assert.deepEqual(seen.end, ['Ramesh ka 340 udhaar']);
+});
+
+test('fallback: user stop, heard speech, and primary success never trigger fallback', () => {
+  const setup = () => {
+    const seen = { end: [], error: [] };
+    let cbs = null;
+    let browserStarts = 0;
+    const rec = createRecognizerWithFallback({
+      callbacks: { onEnd: (t) => seen.end.push(t), onError: (c) => seen.error.push(c), onFinal: () => {}, onInterim: () => {} },
+      makePrimary: (c) => { cbs = c; return fakeHandle(); },
+      makeBrowser: () => { browserStarts += 1; return fakeHandle(); }
+    });
+    return { rec, seen, getCbs: () => cbs, browserStarts: () => browserStarts };
+  };
+
+  // User pressed stop: empty end forwards the error, no surprise re-listen.
+  {
+    const s = setup();
+    s.rec.stop();
+    s.getCbs().onError('heard-nothing');
+    s.getCbs().onFinal('');
+    s.getCbs().onEnd('');
+    assert.equal(s.browserStarts(), 0);
+    assert.deepEqual(s.seen.error, ['heard-nothing']);
+    assert.deepEqual(s.seen.end, ['']);
+  }
+  // Speech was heard (interim) but no final text: report it, do not restart.
+  {
+    const s = setup();
+    s.getCbs().onInterim('Ramesh ka');
+    s.getCbs().onEnd('');
+    assert.equal(s.browserStarts(), 0);
+    assert.deepEqual(s.seen.end, ['']);
+  }
+  // Normal success passes straight through.
+  {
+    const s = setup();
+    s.getCbs().onFinal('Ramesh ka 340 udhaar');
+    s.getCbs().onEnd('Ramesh ka 340 udhaar');
+    assert.equal(s.browserStarts(), 0);
+    assert.deepEqual(s.seen.end, ['Ramesh ka 340 udhaar']);
+  }
+});
+
+test('fallback: uncreatable primary goes straight to the fallback', () => {
+  let browserStarts = 0;
+  const rec = createRecognizerWithFallback({
+    callbacks: {},
+    makePrimary: () => null,
+    makeBrowser: () => ({ start() { browserStarts += 1; return true; }, stop() {}, abort() {} })
+  });
+  rec.start();
+  assert.equal(browserStarts, 1);
+});
+
+test('browser recognizer: interim-only result is salvaged on end, not heard-nothing', () => {
+  class FakeSR {
+    constructor() { FakeSR.instance = this; }
+    start() {}
+    stop() { this.onend?.(); }
+    abort() {}
+  }
+  const previous = globalThis.window;
+  globalThis.window = { SpeechRecognition: FakeSR };
+  try {
+    const ended = [];
+    const rec = createRecognizer({
+      lang: 'en',
+      onEnd: (t) => ended.push(t),
+      onFinal: () => {},
+      onInterim: () => {},
+      onError: () => {}
+    });
+    assert.ok(rec, 'recognizer created');
+    rec.start();
+    const sr = FakeSR.instance;
+    sr.onresult({
+      resultIndex: 0,
+      results: [Object.assign([{ transcript: 'Ramesh ka teen sau chalis' }], { isFinal: false })]
+    });
+    rec.stop();
+    assert.deepEqual(ended, ['Ramesh ka teen sau chalis']);
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
 });

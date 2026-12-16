@@ -18,9 +18,10 @@ function b64ToBytes(b64) {
 }
 
 async function deriveKey(passphrase, salt, iterations = 120000) {
+  const rounds = Number.isFinite(iterations) ? Math.min(Math.max(Math.trunc(iterations), 10_000), 2_000_000) : 120000;
   const base = await crypto.subtle.importKey('raw', enc.encode(String(passphrase)), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt, iterations: rounds, hash: 'SHA-256' },
     base,
     { name: 'AES-GCM', length: 256 },
     false,

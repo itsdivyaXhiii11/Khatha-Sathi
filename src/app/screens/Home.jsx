@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Mic, Undo2, ChevronRight, ShieldCheck, ShieldAlert, AlertTriangle, ArrowUpRight, ArrowDownLeft, NotebookPen, Bot
+  Mic, Undo2, ChevronRight, ShieldCheck, ShieldAlert, AlertTriangle, ArrowUpRight, ArrowDownLeft, NotebookPen, Bell, Bot
 } from 'lucide-react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
@@ -11,6 +11,7 @@ import LanguageToggle from '../components/LanguageToggle.jsx';
 import { navigate } from '../lib/router.js';
 import { isBackupDue } from '../lib/backup.js';
 import InstallPrompt from '../components/InstallPrompt.jsx';
+import { requestMicPermission, speechRecognitionSupport } from '../lib/speech.js';
 
 const MONEY = new Set(['credit', 'payment', 'writeoff']);
 
@@ -59,6 +60,9 @@ export default function Home({ lang, onVoice, onManual }) {
         </div>
         <div className="top-actions">
           <LanguageToggle value={lang} onChange={setLanguage} />
+          <button type="button" className="icon-btn" onClick={() => { feedback.tap(); navigate('/notifications'); }} aria-label={t(lang, 'notifications.title')}>
+            <Bell size={21} />
+          </button>
           <button type="button" className="icon-btn" onClick={lockNow} aria-label={t(lang, 'reports.lock')}>
             <ShieldCheck size={21} />
           </button>
@@ -66,6 +70,28 @@ export default function Home({ lang, onVoice, onManual }) {
       </header>
 
       <InstallPrompt lang={lang} />
+
+      {!settings.micGranted && speechRecognitionSupport() ? (
+        <section className="chotu-turnon-card">
+          <span className="chotu-turnon-card__icon"><Bot size={24} /></span>
+          <div className="chotu-turnon-card__text">
+            <strong>{t(lang, 'chotu.turnOnTitle')}</strong>
+            <span className="small muted">{t(lang, 'chotu.turnOnHint')}</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={async () => {
+              feedback.mic();
+              const result = await requestMicPermission().catch(() => 'denied');
+              updateSettings({ micGranted: result === 'granted', chotuEnabled: true, chotuWakeEnabled: true });
+              if (result === 'granted') notify(t(lang, 'chotu.listeningForYou'), 'ok');
+            }}
+          >
+            {t(lang, 'chotu.turnOn')}
+          </button>
+        </section>
+      ) : null}
 
       {settings.chotuEnabled ? (
         <button type="button" className="chotu-home-card" onClick={() => { feedback.tap(); navigate('/chotu'); }}>
@@ -188,9 +214,10 @@ export default function Home({ lang, onVoice, onManual }) {
                   <div className="entry-row__main">
                     <strong>{name}</strong>
                     <span className="small muted">{label} · {dayLabel(event.at, lang, t)}</span>
+                    {event.data?.items?.length ? <span className="tiny muted">{event.data.items.join(' · ')}</span> : null}
                     {disputed ? <span className="disputed-chip"><ShieldAlert size={12} /> {t(lang, 'dispute.underDispute')}</span> : null}
                   </div>
-                  <div className={`entry-row__amount${isCredit ? '' : ' is-payment'}`}>
+                  <div className={`entry-row__amount${isCredit ? '' : event.type === 'writeoff' ? ' is-writeoff' : ' is-payment'}`}>
                     <span className="num">{isCredit ? '+' : '−'}{rupees(event.data?.amount)}</span>
                     {isCredit ? <ArrowUpRight size={14} /> : <ArrowDownLeft size={14} />}
                   </div>

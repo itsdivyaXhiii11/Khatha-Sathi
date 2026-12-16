@@ -1,9 +1,6 @@
-import Dashboard from '../components/Dashboard.jsx';
-import Passport from '../components/Passport.jsx';
-import PilotMetrics from '../components/PilotMetrics.jsx';
 import React, { useMemo } from 'react';
 import {
-  Download, FileJson, FileSpreadsheet, ShieldCheck, ShieldAlert, Lock, RotateCcw, Type, FlaskConical, ChevronRight, Volume2, HandCoins
+  Download, FileJson, ShieldCheck, ShieldAlert, Lock, RotateCcw, Type, FlaskConical, ChevronRight, Volume2, HandCoins, Camera, Package
 } from 'lucide-react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
@@ -13,8 +10,9 @@ import { speakText } from '../lib/speech.js';
 import { navigate } from '../lib/router.js';
 import LanguageToggle from '../components/LanguageToggle.jsx';
 import { hashPin } from '../lib/settings.js';
+import { pilotMetrics } from '../lib/pilot.js';
+import { ReliabilityCard } from '../components/CreditPanels.jsx';
 import { ForecastCard } from '../components/CreditPanels.jsx';
-import { buildSalesCsv, buildSalesXlsx } from '../lib/export.js';
 
 function download(filename, content, type) {
   try {
@@ -32,11 +30,35 @@ function download(filename, content, type) {
 
 export default function Reports({ lang }) {
   const {
-    settings, totals, ageing, events, customers, verify, exportJSON,
+    settings, totals, ageing, events, customers, verify, toCSV, exportJSON,
     updateSettings, setLanguage, lockNow, resetAll, demo, notify
   } = useApp();
 
   const chain = useMemo(() => verify(), [verify, events]);
+  const pilot = useMemo(() => pilotMetrics({ customers, events }), [customers, events]);
+
+  // Last-7-days entry chart (money events per calendar day, ledger facts only).
+  const last7 = useMemo(() => {
+    const fmt = new Intl.DateTimeFormat(lang === 'kn' ? 'kn-IN' : lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'short' });
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const days = [];
+    for (let i = 6; i >= 0; i -= 1) {
+      const dayStart = new Date(start);
+      dayStart.setDate(start.getDate() - i);
+      const dayEnd = new Date(dayStart);
+      dayEnd.setDate(dayStart.getDate() + 1);
+      const count = events.filter((e) =>
+        ['credit', 'payment', 'writeoff'].includes(e.type) && e.at >= dayStart.getTime() && e.at < dayEnd.getTime()).length;
+      days.push({ label: fmt.format(dayStart), count });
+    }
+    return days;
+  }, [events, lang]);
+  const last7Max = Math.max(1, ...last7.map((d) => d.count));
+  const passportCustomers = useMemo(
+    () => [...customers].filter((c) => (c.balance || 0) > 0).sort((a, b) => b.balance - a.balance).slice(0, 3),
+    [customers]
+  );
   const overdue = totalOverdue(ageing);
   const buckets = [
     ['customers.age0', ageing.d0_7 || 0],
@@ -70,18 +92,7 @@ export default function Reports({ lang }) {
   const csv = () => {
     feedback.tap();
     if (!requirePin()) return;
-    // Localized headers/types in the shop's language (en/hi/kn), from the same rows as xlsx.
-    download('khatha-sathi.csv', buildSalesCsv(events, customers, lang), 'text/csv;charset=utf-8');
-    notify(t(lang, 'common.done'), 'ok');
-  };
-  const xlsx = () => {
-    feedback.tap();
-    if (!requirePin()) return;
-    download(
-      'khatha-sathi.xlsx',
-      buildSalesXlsx(events, customers, lang),
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    );
+    download('khatha-sathi.csv', toCSV(), 'text/csv;charset=utf-8');
     notify(t(lang, 'common.done'), 'ok');
   };
   const backup = () => {
@@ -154,6 +165,39 @@ export default function Reports({ lang }) {
 
       <ForecastCard lang={lang} />
 
+      <section className="settings-card chart-card">
+        <h2>{t(lang, 'reports.chart7d')}</h2>
+        <div className="chart7" role="img" aria-label={t(lang, 'reports.chart7d')}>
+          {last7.map((day) => (
+            <div key={day.label} className="chart7__col">
+              <span className="chart7__value num">{day.count || ''}</span>
+              <div className="chart7__bar" style={{ height: `${Math.max(4, Math.round((day.count / last7Max) * 84))}px` }} />
+              <span className="chart7__label">{day.label}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="settings-card passport-card">
+        <h2>{t(lang, 'reports.passportTitle')}</h2>
+        <p className="small muted">{t(lang, 'reports.passportHint')}</p>
+        {passportCustomers.map((customer) => (
+          <ReliabilityCard key={customer.id} customerId={customer.id} lang={lang} />
+        ))}
+      </section>
+
+      <section className="settings-card pilot-card">
+        <h2>{t(lang, 'pilot.title')}</h2>
+        <div className="stat-grid">
+          <div className="stat-card"><span className="small muted">{t(lang, 'pilot.entries')}</span><span className="num">{pilot.entriesInWindow}</span></div>
+          <div className="stat-card"><span className="small muted">{t(lang, 'pilot.perDay')}</span><span className="num">{pilot.entriesPerDay}</span></div>
+          <div className="stat-card"><span className="small muted">{t(lang, 'pilot.activeCustomers')}</span><span className="num">{pilot.activeCustomersInWindow}</span></div>
+          <div className="stat-card"><span className="small muted">{t(lang, 'pilot.outstanding')}</span><span className="num">{rupees(pilot.outstanding)}</span></div>
+          <div className="stat-card"><span className="small muted">{t(lang, 'pilot.fixRate')}</span><span className="num">{pilot.fixRate}%</span></div>
+          <div className="stat-card"><span className="small muted">{t(lang, 'pilot.promises')}</span><span className="num">{pilot.promises.kept} / {pilot.promises.broken} / {pilot.promises.open}</span></div>
+        </div>
+      </section>
+
       <button type="button" className={`chain-card chain-card--link${chain.ok ? ' is-ok' : ' is-bad'}`} onClick={() => { feedback.tap(); navigate('/audit'); }}>
         <span className="chain-card__icon">{chain.ok ? <ShieldCheck size={24} /> : <ShieldAlert size={24} />}</span>
         <div className="chain-card__text">
@@ -163,20 +207,10 @@ export default function Reports({ lang }) {
         </div>
       </button>
 
-      <Dashboard lang={lang} />
-
-      <Passport lang={lang} />
-
-      <PilotMetrics lang={lang} />
-
       <section className="report-actions">
         <button type="button" className="report-action" onClick={csv}>
           <Download size={21} />
           <span>{t(lang, 'reports.exportCsv')}</span>
-        </button>
-        <button type="button" className="report-action" onClick={xlsx}>
-          <FileSpreadsheet size={21} />
-          <span>{t(lang, 'reports.exportExcel')}</span>
         </button>
         <button type="button" className="report-action" onClick={backup}>
           <FileJson size={21} />
@@ -185,6 +219,14 @@ export default function Reports({ lang }) {
         <button type="button" className="report-action" onClick={() => { feedback.tap(); navigate('/customers'); }}>
           <HandCoins size={21} />
           <span>{t(lang, 'reports.manualRepayment')}</span>
+        </button>
+        <button type="button" className="report-action" onClick={() => { feedback.tap(); navigate('/bahi'); }}>
+          <Camera size={21} />
+          <span>{t(lang, 'bahi.title')}</span>
+        </button>
+        <button type="button" className="report-action" onClick={() => { feedback.tap(); navigate('/khata'); }}>
+          <Package size={21} />
+          <span>{t(lang, 'khata.title')}</span>
         </button>
       </section>
 

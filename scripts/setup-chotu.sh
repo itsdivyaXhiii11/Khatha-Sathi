@@ -27,7 +27,13 @@ if [[ ! -x "$VENV/bin/python" ]]; then
 fi
 
 "$VENV/bin/python" -m pip install --upgrade pip
-"$VENV/bin/python" -m pip install -r "$ROOT/services/chotu/requirements.txt"
+# Default: light runtime (chat + Gnani STT/TTS). Voice verification (ECAPA) is
+# optional and heavy (torch/speechbrain) — opt in with CHOTU_WITH_VOICE_AUTH=1.
+if [[ "${CHOTU_WITH_VOICE_AUTH:-0}" == "1" ]]; then
+  "$VENV/bin/python" -m pip install -r "$ROOT/services/chotu/requirements.txt"
+else
+  "$VENV/bin/python" -m pip install -r "$ROOT/services/chotu/requirements-base.txt"
+fi
 
 if [[ ! -f "$DATA/.env" ]]; then
   cp "$ROOT/services/chotu/.env.example" "$DATA/.env"

@@ -32,14 +32,44 @@ function signedAmount(event) {
 }
 
 /**
+ * Reduce a raw event log to each money event's current effective form.
+ * Corrections patch amount/type/customer; undos void the target. This mirrors the
+ * ledger replay so a statement can never show a superseded or voided entry.
+ */
+export function effectiveMoneyEvents(events = []) {
+  const ordered = [...events].sort((a, b) => ((a.seq ?? 0) - (b.seq ?? 0)) || ((a.at || 0) - (b.at || 0)));
+  const byId = new Map();
+  const voided = new Set();
+  for (const event of ordered) {
+    if (MONEY.has(event.type)) {
+      byId.set(event.id, { ...event, data: { ...event.data } });
+    } else if (event.type === 'correction') {
+      const current = byId.get(event.data?.targetId);
+      const patch = event.data?.patch || {};
+      if (!current) continue;
+      if (patch.amount !== undefined) current.data.amount = patch.amount;
+      if (patch.type !== undefined && MONEY.has(patch.type)) current.type = patch.type;
+      if (patch.customerId !== undefined) current.data.customerId = patch.customerId;
+    } else if (event.type === 'undo') {
+      if (event.data?.targetId) voided.add(event.data.targetId);
+    }
+  }
+  return [...byId.values()].filter((event) => !voided.has(event.id));
+}
+
+/**
  * Build the statement for one customer.
  * @param {object} opts { customer, events (newest-first or any order), shop }
- * - events: array of sealed events; only money events count.
+ * - events: raw sealed events (may include corrections/undos); only the customer's
+ *   currently effective money events count.
  * - Returns { rows: [{ event, signed, balance }] (oldest first), opening (0),
  *   close, given, paid, writtenOff, count }.
  */
 export function buildStatement({ customer, events = [], shop = '' } = {}) {
-  const money = (events || []).filter((e) => MONEY.has(e.type)).slice().sort((a, b) => (a.at || 0) - (b.at || 0));
+  const customerId = customer?.id;
+  const money = effectiveMoneyEvents(events || [])
+    .filter((e) => !customerId || e.data?.customerId === customerId)
+    .sort((a, b) => (a.at || 0) - (b.at || 0));
   let balance = 0;
   let given = 0;
   let paid = 0;

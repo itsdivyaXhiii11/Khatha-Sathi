@@ -12,4 +12,4 @@ if [[ ! -x "$VENV/bin/uvicorn" ]]; then
 fi
 
 cd "$ROOT"
-exec "$VENV/bin/uvicorn" services.chotu.server:app --host 127.0.0.1 --port "$PORT" --no-access-log
+exec "$VENV/bin/uvicorn" services.chotu.server:app --host "${CHOTU_HOST:-127.0.0.1}" --port "$PORT" --no-access-log

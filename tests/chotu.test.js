@@ -9,7 +9,8 @@ import {
   chotuVoiceLanguage,
   ledgerSnapshot
 } from '../src/app/lib/chotu.js';
-import { isWakePhrase, downsampleTo16k, floatToPcm16, createLocalWakeWordListener } from '../src/app/lib/wake.js';
+import { isWakePhrase, downsampleTo16k, floatToPcm16, createLocalWakeWordListener, createWakePhraseListener } from '../src/app/lib/wake.js';
+import { DEFAULT_SETTINGS } from '../src/app/lib/settings.js';
 
 test('wake phrase accepts English, Hindi and Kannada forms', () => {
   assert.equal(isWakePhrase('Hey Chotu, Ramesh ka 100 udhaar'), true);
@@ -82,4 +83,66 @@ test('local wake-word helpers: downsample and PCM16 conversion', () => {
 test('local wake-word listener is unsupported without browser audio APIs', () => {
   const listener = createLocalWakeWordListener({ settings: {}, detect: async () => ({ detected: true }) });
   assert.equal(listener.supported, false);
+});
+
+test('defaults: Chotu + Hey Chotu wake are on out of the box (Settings can turn them off)', () => {
+  assert.equal(DEFAULT_SETTINGS.chotuEnabled, true);
+  assert.equal(DEFAULT_SETTINGS.chotuWakeEnabled, true);
+});
+
+test('wake listener: a blocked first start can be re-armed by a later start()', async () => {
+  const instances = [];
+  class FakeRecognition {
+    constructor() { instances.push(this); }
+    start() { this.started = true; }
+    stop() { this.onend?.(); }
+    abort() { this.onend?.(); }
+  }
+  const previousWindow = globalThis.window;
+  globalThis.window = { SpeechRecognition: FakeRecognition };
+  try {
+    let woke = null;
+    const statuses = [];
+    const listener = createWakePhraseListener({
+      language: 'hi',
+      onWake: (text) => { woke = text; },
+      onStatus: (status) => statuses.push(status),
+      onError: () => {}
+    });
+    assert.equal(listener.supported, true);
+    assert.equal(listener.start(), true);
+    assert.equal(instances.length, 1);
+
+    // Mic blocked (no gesture/permission yet): no auto-restart loop…
+    instances[0].onerror({ error: 'not-allowed' });
+    instances[0].onend();
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(instances.length, 1);
+    assert.ok(statuses.includes('blocked'));
+
+    // …but an explicit re-start (first tap/keypress) revives it.
+    assert.equal(listener.start(), true);
+    assert.equal(instances.length, 2);
+    instances[1].onresult({ resultIndex: 0, results: [[{ transcript: 'Hey Chotu' }]] });
+    assert.equal(woke, 'Hey Chotu');
+    listener.stop();
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
+test('orb: Chotu lives on the same page — wake opens the panel, never navigates', async () => {
+  const { readFileSync } = await import('node:fs');
+  const wake = readFileSync(new URL('../src/app/components/ChotuWake.jsx', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/app/App.jsx', import.meta.url), 'utf8');
+  const orb = readFileSync(new URL('../src/app/components/ChotuOrb.jsx', import.meta.url), 'utf8');
+  // Wake event opens the inline panel instead of routing to /chotu.
+  assert.match(wake, /khatha:chotu-wake/);
+  assert.doesNotMatch(wake, /navigate\('\/chotu'\)/);
+  // Orb is mounted app-wide and listens for the wake event on the current page.
+  assert.match(app, /<ChotuOrb onUseAppVoice=\{\(\) => startVoice\(\)\} \/>/);
+  assert.match(orb, /khatha:chotu-wake/);
+  assert.match(orb, /chotu-orb/);
+  assert.match(orb, /chotu-panel/);
 });

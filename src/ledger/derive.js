@@ -227,6 +227,7 @@ export function replay(events, { asOf = Date.now() } = {}) {
     undosOf,
     disputes,
     disputed,
+    resolvedDisputeIds,
     disputeCustomer
   };
 }

@@ -14,6 +14,10 @@ export function findSupplierByName(name, suppliers = []) {
 
 const PURCHASE_RE = /\b(liye|layi|liye|le|hun|lia|li|layi|खरीद|ಖರೀದ|ನಂತೆ|ಖರೀದಿಸಿ)\b/i;
 const PAY_RE = /\b(diye|diye|did|दिए|ಕೊಟ್ಟರು|ಹಿಂದಿರುಗಿಸಿದರು|paid|payment|ಪಾವತಿ|ಜಮಾ)\b/i;
+// A supplier command must say so, or name a known supplier with a direction
+// word. Without this gate, ordinary customer phrases ("Anil ka 200 rupai
+// udhaar") were misread as unknown-supplier commands and blocked the entry.
+const SUPPLIER_MARKER_RE = /\b(supplier|vendor|आपूर्तिकर्ता|ठेकेदार|ಪೂರೈಕೆದಾರ)\b/i;
 
 /** Strip a trailing type word, return the core. */
 function splitType(text) {
@@ -59,6 +63,9 @@ export function parseSupplierCommand(text, suppliers = []) {
       return n.length >= 3 && low.includes(n);
     }) || null;
   }
+
+  // Intent gate: explicit supplier marker, or a known supplier + direction word.
+  if (!SUPPLIER_MARKER_RE.test(raw) && (!resolved || !type)) return null;
 
   return {
     supplierId: resolved ? resolved.id : null,

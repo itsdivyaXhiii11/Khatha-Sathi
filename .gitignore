@@ -1,8 +1,10 @@
 node_modules
 dist
 .env
-.env.local
+.env.*
+!.env.example
 .env.*.local
+.local/
 
 # Phase 1 test-set audio is never committed (consent + size)
 testset/recordings/*

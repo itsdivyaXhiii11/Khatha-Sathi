@@ -220,11 +220,18 @@ export function createLedger({
     return { ...shop };
   }
 
-  /** Update a customer profile (name/phone/aliases). Profile data only; chain untouched. */
+  /**
+   * Update a customer profile (name/phone/aliases). Profile data only; chain untouched.
+   *
+   * Renaming keeps the previous name as an alias, so entries and voice commands that still
+   * use the old name keep resolving to this customer. The new normalized name is always an
+   * alias too, which is what the NLU matcher expects.
+   */
   function updateCustomer(id, patch = {}) {
     const customer = customerList.find((c) => c.id === id);
     if (!customer) throw new LedgerError('NO_CUSTOMER', `updateCustomer: unknown customer "${id}"`);
     if (customer.anonymizedAt) throw new LedgerError('ALREADY_ANONYMIZED', `updateCustomer: customer "${id}" was anonymized and cannot be edited back`);
+    const previousName = customer.name;
     if (patch.name !== undefined) {
       const name = String(patch.name).trim().replace(/\s+/g, ' ').slice(0, 60);
       if (!name) throw new LedgerError('NO_NAME', 'updateCustomer: name is required');
@@ -247,7 +254,15 @@ export function createLedger({
         customer.aliases = [...new Set([...(customer.aliases || []), alias])];
       }
     }
-    const copy = { ...customer, aliases: [...(customer.aliases || [])] };
+
+    // Always keep the current normalized name, and never lose the name being replaced.
+    const norm = normName(customer.name);
+    const aliases = new Set([norm, ...(customer.aliases || [])]);
+    const prevNorm = normName(previousName);
+    if (prevNorm && prevNorm !== norm) aliases.add(prevNorm);
+    customer.aliases = [...aliases];
+
+    const copy = { ...customer, aliases: [...customer.aliases] };
     emit({ kind: 'customer', customer: copy });
     return copy;
   }
@@ -266,6 +281,7 @@ export function createLedger({
     if (!source) throw new LedgerError('NO_CUSTOMER', `mergeCustomers: unknown source "${fromId}"`);
     if (!target) throw new LedgerError('NO_CUSTOMER', `mergeCustomers: unknown target "${intoId}"`);
     if (source.mergedInto) throw new LedgerError('ALREADY_MERGED', `mergeCustomers: ${fromId} is already merged`);
+    if (target.mergedInto) throw new LedgerError('ALREADY_MERGED', `mergeCustomers: cannot merge into ${intoId}, it is already merged into ${target.mergedInto}`);
 
     const state = replay(log, { asOf: opts.at ?? now() });
     const moved = [];
@@ -349,16 +365,19 @@ export function createLedger({
       const kept = other.aliases.filter((a) => !erasedNames.has(normName(a)));
       if (kept.length !== other.aliases.length) other.aliases = kept;
     }
-    customer.name = `Anonymized ${String(id).replace(/^c_/, '').slice(0, 8)}`;
+    const suffix = String(id).replace(/[^a-z0-9]/gi, '').slice(-4).toUpperCase() || 'XXXX';
+    customer.name = `Anonymous customer ${suffix}`;
     customer.phone = null;
     customer.aliases = [];
     if (customer.tags) customer.tags = [];
     customer.removedAt = at;
     customer.anonymizedAt = at;
-    if (opts.reason) customer.anonymizedReason = String(opts.reason).slice(0, 120);
+    customer.anonymizedReason = String(opts.reason || 'Anonymized (privacy request)').slice(0, 120);
     const copy = { ...customer, aliases: [] };
     emit({ kind: 'customer', customer: copy, anonymized: true });
-    return { customer: copy, balance };
+    // Supports both `anonymizeCustomer(id)` (returns the profile) and
+    // `{ customer, balance } = anonymizeCustomer(id)` (privacy flow).
+    return { ...copy, customer: copy, balance };
   }
 
   /** Undo a soft-remove. History was never touched, so the customer simply returns. */
@@ -435,13 +454,15 @@ export function createLedger({
       return s.disputes.map((d) => ({
         ...d,
         customerId: s.byId.get(d.targetId)?.customerId || null,
-        disputed: s.disputed.has(d.targetId)
+        disputed: s.disputed.has(d.targetId) && !s.resolvedDisputeIds.has(d.eventId)
       }));
     },
     /** Disputes that are still open — no resolve, target not voided, entry not corrected. */
     getOpenDisputes() {
       const s = state();
-      return this.getDisputes().filter((d) => d.disputed);
+      return s.disputes
+        .filter((d) => s.disputed.has(d.targetId) && !s.resolvedDisputeIds.has(d.eventId))
+        .map((d) => ({ ...d, customerId: s.byId.get(d.targetId)?.customerId || null, disputed: true }));
     },
     isDisputed: (eventId) => state().disputed.has(eventId),
 
@@ -476,6 +497,7 @@ export function createLedger({
     appendSupplier,
     addCustomer,
     updateCustomer,
+    anonymizeCustomer,
     mergeCustomers,
     removeCustomer,
     anonymizeCustomer,

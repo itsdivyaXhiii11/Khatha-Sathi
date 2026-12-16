@@ -17,11 +17,16 @@
     "testset:build": "node testset/build-manifest.mjs",
     "testset:validate": "node testset/validate.mjs",
     "phase1:status": "node scripts/phase1-status.mjs",
-    "llm:relay": "node scripts/voice-relay.mjs"
+    "llm:relay": "node scripts/voice-relay.mjs",
+    "secrets:check": "node scripts/check-secrets.mjs"
   },
   "dependencies": {
+    "@fontsource/baloo-2": "^5.3.1",
+    "@fontsource/baloo-tamma-2": "^5.3.1",
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/manrope": "^5.3.0",
+    "@fontsource/mukta": "^5.3.1",
+    "@fontsource/noto-sans-kannada": "^5.3.1",
     "lucide-react": "^0.462.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

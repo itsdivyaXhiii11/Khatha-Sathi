@@ -111,3 +111,32 @@ export const QUICK_AMOUNTS = [50, 100, 200, 500];
 export function amountChoices(draft, extra = QUICK_AMOUNTS) {
   return uniqueAmounts([...(draft?.amountOptions || []), ...(draft?.amount ? [draft.amount] : []), ...extra], 6);
 }
+
+/**
+ * Rebuild a draft from the confirmation card's payload. Kept pure so item notes,
+ * transcript and note survive the edit step before the ledger write.
+ */
+export function draftFromConfirmPayload(payload = {}, customers = []) {
+  const existing = payload.customerId ? customers.find((c) => c.id === payload.customerId) : null;
+  const items = Array.isArray(payload.items)
+    ? payload.items.map((item) => String(item).trim()).filter(Boolean).slice(0, 20)
+    : [];
+  return {
+    type: payload.type,
+    hasIntent: true,
+    unsupported: false,
+    customer: existing
+      ? { id: existing.id, name: existing.name, isNew: false }
+      : payload.newCustomerName
+        ? { id: null, name: payload.newCustomerName, isNew: true }
+        : null,
+    isNewCustomer: Boolean(!existing && payload.newCustomerName),
+    amount: payload.amount,
+    amountOptions: [],
+    note: payload.note || null,
+    items,
+    needs: [],
+    confidence: 1,
+    transcript: payload.transcript || ''
+  };
+}

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowLeft, Plus, Search, Phone, Mic, ArrowUpRight, ArrowDownLeft, ChevronRight, X, UserPlus, NotebookPen, ShieldAlert
+  ArrowLeft, Plus, Search, Phone, Mic, ArrowUpRight, ArrowDownLeft, ChevronRight, X, UserPlus, NotebookPen, ShieldAlert, FileText, PhoneCall
 } from 'lucide-react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
@@ -267,7 +267,7 @@ function EditCustomerSheet({ lang, customer, customers, onClose }) {
   );
 }
 
-function CustomerDetail({ customer, lang, onVoice, onManual }) {
+function CustomerDetail({ customer, lang, onVoice, onManual, onRemindCall }) {
   const { ledger, version, events, customers, isDisputed, disputeEvent, notify } = useApp();
   const [editing, setEditing] = useState(false);
   const [creditCheckOpen, setCreditCheckOpen] = useState(false);
@@ -347,6 +347,11 @@ function CustomerDetail({ customer, lang, onVoice, onManual }) {
         <button type="button" className="btn btn--secondary" onClick={() => { feedback.tap(); onManual(customer, 'payment'); }}>
           <ArrowDownLeft size={19} /> {t(lang, 'customers.manualRepayment')}
         </button>
+        {onRemindCall ? (
+          <button type="button" className="btn btn--ghost" onClick={() => { feedback.tap(); onRemindCall(customer); }}>
+            <PhoneCall size={19} /> {t(lang, 'customers.remindCall')}
+          </button>
+        ) : null}
         <button
           type="button"
           className="btn btn--ghost"
@@ -367,6 +372,13 @@ function CustomerDetail({ customer, lang, onVoice, onManual }) {
           }}
         >
           <ShieldAlert size={19} /> {t(lang, 'disputes.title')}
+        </button>
+        <button
+          type="button"
+          className="btn btn--ghost"
+          onClick={() => { feedback.tap(); navigate(`/statement/${encodeURIComponent(customer.id)}`); }}
+        >
+          <FileText size={19} /> {t(lang, 'statement.title')}
         </button>
       </div>
 
@@ -423,6 +435,7 @@ function CustomerDetail({ customer, lang, onVoice, onManual }) {
                     {disputed ? <span className="disputed-chip"><ShieldAlert size={12} /> {t(lang, 'dispute.underDispute')}</span> : null}
                     {event.actor && event.actor !== 'owner' ? <span className="tiny muted">{t(lang, 'staff.tagged', { name: event.actor })}</span> : null}
                     {event.data?.transcript ? <span className="tiny muted history-row__transcript">“{event.data.transcript}”</span> : null}
+                    {event.data?.items?.length ? <span className="tiny muted">{t(lang, 'audit.items')}: {event.data.items.join(' · ')}</span> : null}
                     {event.data?.reason ? <span className="tiny muted">{event.data.reason}</span> : null}
                     {target ? <button type="button" className="history-row__link" onClick={() => navigate(`/audit/${encodeURIComponent(target.id)}`)}>{t(lang, 'audit.originalEvent')} · #{target.seq}</button> : null}
                     {corrections.map((c) => (
@@ -450,7 +463,7 @@ function CustomerDetail({ customer, lang, onVoice, onManual }) {
   );
 }
 
-export default function Customers({ param, lang, onVoice, onManual }) {
+export default function Customers({ param, lang, onVoice, onManual, onRemindCall }) {
   const { customers } = useApp();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
@@ -486,7 +499,7 @@ export default function Customers({ param, lang, onVoice, onManual }) {
         </div>
       );
     }
-    return <CustomerDetail customer={selected} lang={lang} onVoice={onVoice} onManual={onManual} />;
+    return <CustomerDetail customer={selected} lang={lang} onVoice={onVoice} onManual={onManual} onRemindCall={onRemindCall} />;
   }
 
   return (

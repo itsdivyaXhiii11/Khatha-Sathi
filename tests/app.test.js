@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createLedger, createLocalLedger, STORAGE_KEY } from '../src/ledger/api.js';
 import { DEMO_CUSTOMERS } from '../src/ledger/seed.js';
 import { parseEntry } from '../src/nlu/parse.js';
-import { buildDraft, findCustomerByName, suggestCustomers, amountChoices, uniqueAmounts } from '../src/app/lib/draft.js';
+import { buildDraft, draftFromConfirmPayload, findCustomerByName, suggestCustomers, amountChoices, uniqueAmounts } from '../src/app/lib/draft.js';
 import { t, DICTS, missingKeys, LANGUAGES, speechLang } from '../src/app/lib/i18n.js';
 import { mergeCustomerRows, rupees, totalOverdue, relativeDay, initials } from '../src/app/lib/format.js';
 import { hashPin, verifyPin, loadSettings, saveSettings, DEFAULT_SETTINGS } from '../src/app/lib/settings.js';
@@ -75,6 +75,86 @@ test('updateShop: updates name/language metadata and emits; getCustomers returns
   assert.throws(() => ledger.updateShop({ name: '  ' }), /cannot be empty/);
 });
 
+test('updateCustomer: edits profile, keeps the old name as an alias, and never touches the chain', () => {
+  const ledger = createLedger();
+  const { customer } = ledger.addCustomer({ name: 'Ramesh Kumar', phone: '98450 11221' });
+  ledger.append('credit', { customerId: customer.id, amount: 340 });
+  const before = ledger._log().length;
+
+  const updated = ledger.updateCustomer(customer.id, { name: 'Ramesh K', phone: '98450 00000', aliases: ['Ramu'] });
+  assert.equal(updated.name, 'Ramesh K');
+  assert.equal(updated.phone, '98450 00000');
+  assert.ok(updated.aliases.includes('ramesh k'), 'new name is an alias');
+  assert.ok(updated.aliases.includes('ramesh kumar'), 'old name survives as an alias');
+  assert.ok(updated.aliases.includes('Ramu'));
+  assert.equal(ledger._log().length, before, 'profile edits are not chain events');
+  assert.equal(ledger.verify().ok, true);
+
+  const stored = ledger.getCustomers()[0];
+  assert.ok(stored.aliases.includes('ramesh kumar'));
+});
+
+test('updateCustomer: validates id and name, and normalizes an empty phone', () => {
+  const ledger = createLedger();
+  const { customer } = ledger.addCustomer({ name: 'Asha' });
+  assert.throws(() => ledger.updateCustomer('c_missing', { name: 'X' }), /unknown customer/);
+  assert.throws(() => ledger.updateCustomer(customer.id, { name: '   ' }), /name is required/);
+  assert.equal(ledger.updateCustomer(customer.id, { phone: '' }).phone, null);
+});
+
+test('mergeCustomers: re-points live entries, keeps the chain valid, and marks the source merged', () => {
+  const ledger = createLedger();
+  const source = ledger.addCustomer({ name: 'Ramesh' }).customer;
+  const target = ledger.addCustomer({ name: 'Ramesh Kumar', phone: '98450 11221' }).customer;
+  const credit = ledger.append('credit', { customerId: source.id, amount: 340 });
+  ledger.append('credit', { customerId: source.id, amount: 60 });
+  ledger.append('payment', { customerId: source.id, amount: 100 });
+  ledger.append('credit', { customerId: target.id, amount: 50 });
+  const beforeLog = ledger._log().length;
+
+  const result = ledger.mergeCustomers({ fromId: source.id, intoId: target.id });
+  assert.equal(result.moved, 3);
+  assert.equal(ledger._log().length, beforeLog + 3, 'one correction per moved entry');
+  assert.equal(ledger.verify().ok, true);
+
+  const balances = new Map(ledger.getBalances().map((b) => [b.customerId, b.balance]));
+  assert.equal(balances.get(target.id), 350, 'source balance moved to the target');
+  assert.equal(balances.get(source.id), undefined, 'source no longer has live entries');
+
+  const profiles = new Map(ledger.getCustomers().map((c) => [c.id, c]));
+  assert.equal(profiles.get(source.id).mergedInto, target.id);
+  assert.ok(profiles.get(target.id).aliases.includes('ramesh'), 'source name is now an alias');
+  assert.equal(profiles.get(target.id).phone, '98450 11221');
+
+  const trail = ledger.getAuditTrail(credit.id);
+  assert.equal(trail.corrections.length, 1);
+  assert.equal(trail.current.customerId, target.id);
+  assert.equal(trail.chainOk, true);
+});
+
+test('mergeCustomers: rejects bad and repeated merges, and allows chained merges to resolve', () => {
+  const ledger = createLedger();
+  const a = ledger.addCustomer({ name: 'A' }).customer;
+  const b = ledger.addCustomer({ name: 'B' }).customer;
+  const c = ledger.addCustomer({ name: 'C' }).customer;
+  const ev = ledger.append('credit', { customerId: a.id, amount: 100 });
+
+  assert.throws(() => ledger.mergeCustomers({ fromId: a.id, intoId: a.id }), /must be different/);
+  assert.throws(() => ledger.mergeCustomers({ fromId: 'c_nope', intoId: b.id }), /unknown source/);
+  assert.throws(() => ledger.mergeCustomers({ fromId: a.id, intoId: 'c_nope' }), /unknown target/);
+
+  ledger.mergeCustomers({ fromId: a.id, intoId: b.id });
+  assert.throws(() => ledger.mergeCustomers({ fromId: a.id, intoId: c.id }), /already merged/);
+
+  // B is a live target, so B itself can still move to C; A's corrected entry follows it.
+  assert.equal(ledger.mergeCustomers({ fromId: b.id, intoId: c.id }).moved, 1);
+  const profiles = new Map(ledger.getCustomers().map((c2) => [c2.id, c2]));
+  assert.equal(profiles.get(b.id).mergedInto, c.id);
+  assert.equal(ledger.getAuditTrail(ev.id).current.customerId, c.id);
+  assert.equal(ledger.getBalances()[0].customerId, c.id);
+  assert.equal(ledger.verify().ok, true);
+});
+
 test('createLocalLedger: a new customer is persisted next to the event log', () => {
   const storage = fakeStorage();
   const ledger = createLocalLedger({
@@ -105,6 +185,22 @@ test('buildDraft: keeps a confident parsed entry ready to confirm', async () => 
   assert.equal(draft.isNewCustomer, false);
   assert.deepEqual(draft.needs, []);
   assert.equal(draft.unsupported, false);
+});
+
+test('draftFromConfirmPayload: items and transcript survive the edit step', () => {
+  const draft = draftFromConfirmPayload({
+    type: 'credit',
+    amount: 340,
+    customerId: 'c_ramesh',
+    note: 'Monthly khata',
+    items: [' atta ', 'tel', ''],
+    transcript: 'Ramesh ka 340 udhaar atta aur tel ke liye'
+  }, DEMO_CUSTOMERS);
+
+  assert.equal(draft.customer.id, 'c_ramesh');
+  assert.deepEqual(draft.items, ['atta', 'tel']);
+  assert.equal(draft.note, 'Monthly khata');
+  assert.equal(draft.transcript, 'Ramesh ka 340 udhaar atta aur tel ke liye');
 });
 
 test('buildDraft: exposes two amount buttons and asks for the missing amount', () => {

@@ -12,6 +12,14 @@ export function chotuLanguage(language) {
   return { hi: 'Hindi', kn: 'Kannada', en: 'English' }[language] || 'Hindi';
 }
 
+/** Publish "a voice flow holds the mic" so the wake listener pauses (one recogniser at a time). */
+export function publishVoiceActive(active) {
+  try {
+    window.__ksVoiceActive = active;
+    window.dispatchEvent(new CustomEvent('khatha:voice-state', { detail: { active } }));
+  } catch { /* ignore */ }
+}
+
 export function chotuVoiceLanguage(language) {
   return { hi: 'hi-IN', kn: 'kn-IN', en: 'en-IN' }[language] || 'hi-IN';
 }

@@ -48,8 +48,10 @@ def load_audio(audio_path: str | Path):
 def _load_model():
     global _model
     if _model is None:
-        if not model_ready():
-            raise FileNotFoundError(f"Speaker model not found at {SPEAKER_MODEL_DIR}")
+        # First use downloads the ECAPA checkpoint from the HF hub into
+        # SPEAKER_MODEL_DIR (one-time, ~90MB, needs network once). After
+        # that it loads fully offline from the local directory.
+        SPEAKER_MODEL_DIR.mkdir(parents=True, exist_ok=True)
         _model = SpeakerRecognition.from_hparams(
             source="speechbrain/spkrec-ecapa-voxceleb",
             savedir=str(SPEAKER_MODEL_DIR),
