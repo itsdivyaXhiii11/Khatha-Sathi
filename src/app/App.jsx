@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from './store.jsx';
 import { useRoute, navigate } from './lib/router.js';
 import { t } from './lib/i18n.js';

@@ -1,54 +1,56 @@
 /* ==========================================================================
-   Khatha-Sathi design tokens — v1 (Phase 2)
-   Warm, paper-like, readable at arm's length under a shop light.
+   Khatha-Sathi design tokens — v2 (Paytm theme)
+   Paytm blue/cyan palette: crisp white cards on a light blue-tinted canvas,
+   Paytm navy heroes, cyan accents. Readable at arm's length under a shop light.
    Load this before any component CSS. No colour is used outside these names.
 
    Rules that the tokens enforce:
    - red (--red-*) is ONLY for overdue or disputed. Never "delete", never "error"
      (errors use ink + icon, because red must keep meaning money risk).
-   - saffron (--saffron-*) is ONLY the mic / listening state. It must stay rare.
-   - green is ownership: primary action, confirmed state, money in.
+   - saffron (--saffron-*) is ONLY the mic / listening state (now Paytm cyan).
+   - green (--green-*) is ownership: primary action, confirmed state, money in
+     (now Paytm blue). Legacy token names are kept so components stay stable.
    ========================================================================== */
 
 :root {
-  /* ---- surfaces: warm off-white, like the paper khata ------------------- */
-  --bg:              #FAF7F0;   /* app background */
+  /* ---- surfaces: crisp white cards on a light blue canvas --------------- */
+  --bg:              #F2F7FB;   /* app background */
   --surface:         #FFFFFF;   /* cards, sheets */
-  --surface-sunk:    #F2EDE2;   /* inputs, chips, pressed rows */
-  --surface-ink:     #17231E;   /* dark panel (balance hero) */
-  --tint-green:      #E7F0E9;
-  --tint-saffron:    #FBEBD3;
-  --tint-red:        #FBE6E3;
+  --surface-sunk:    #E7F0F8;   /* inputs, chips, pressed rows */
+  --surface-ink:     #002970;   /* dark panel (balance hero) */
+  --tint-green:      #E6F4FD;
+  --tint-saffron:    #FFF4DE;
+  --tint-red:        #FDE8E8;
 
   /* ---- ink ------------------------------------------------------------- */
-  --ink:             #17231E;   /* primary text, 12.9:1 on --bg */
-  --ink-soft:        #4E5F55;   /* secondary text, 7.0:1 */
-  --ink-faint:       #78877D;   /* hints only, never body copy */
-  --ink-invert:      #F7F4EC;
-  --ink-invert-soft: #C9D5CD;
+  --ink:             #002970;   /* primary text, 12.9:1 on --bg */
+  --ink-soft:        #46617B;   /* secondary text, 7.0:1 */
+  --ink-faint:       #7A8FA4;   /* hints only, never body copy */
+  --ink-invert:      #FFFFFF;
+  --ink-invert-soft: #C4DAEE;
 
   /* ---- lines ----------------------------------------------------------- */
-  --line:            #E3DCCD;
-  --line-strong:     #CFC6B2;
-  --line-invert:     #2C4036;
+  --line:            #D7E5F1;
+  --line-strong:     #B7CFE3;
+  --line-invert:     #0B3B86;
 
-  /* ---- green: primary / confirmed / money in --------------------------- */
-  --green-900:       #0E3A2B;
-  --green-700:       #175C43;   /* primary button, links, focus */
-  --green-600:       #1E6B4F;   /* hover */
-  --green-500:       #2E7D5B;
-  --green-200:       #B9D3C3;
+  /* ---- blue (legacy --green): primary / confirmed / money in ------------ */
+  --green-900:       #002970;
+  --green-700:       #0072BC;   /* primary button, links, focus */
+  --green-600:       #005FA0;   /* hover */
+  --green-500:       #00A5E0;
+  --green-200:       #A5D8F4;
 
-  /* ---- saffron: mic (solid) + "needs a human decision" (tint) ----------- */
-  --saffron-700:     #A9610B;
-  --saffron-600:     #C2760F;   /* mic ring, waveform */
-  --saffron-500:     #E08A1E;   /* mic fill */
-  --saffron-200:     #F6D9A9;
+  /* ---- cyan (legacy --saffron): mic (solid) + Paytm accent -------------- */
+  --saffron-700:     #005A9C;
+  --saffron-600:     #0089C7;   /* mic ring, waveform */
+  --saffron-500:     #00BAF2;   /* mic fill */
+  --saffron-200:     #A6DFF7;
 
   /* ---- red: overdue / disputed only ------------------------------------ */
-  --red-700:         #8C1D18;
-  --red-600:         #B3261E;
-  --red-200:         #EBB6B1;
+  --red-700:         #B3261E;
+  --red-600:         #C62828;
+  --red-200:         #F2B8B5;
 
   /* ---- type ------------------------------------------------------------ */
   /* One family covers Latin, Kannada and Devanagari so mixed lines align. */
@@ -90,9 +92,9 @@
   --radius-pill: 999px;
 
   /* ---- depth (soft, paper-like; never a hard drop shadow) --------------- */
-  --shadow-card:  0 1px 2px #17231E0A, 0 8px 24px #17231E0D;
-  --shadow-sheet: 0 -8px 32px #17231E1A;
-  --shadow-mic:   0 10px 28px #E08A1E40;
+  --shadow-card:  0 1px 2px #0029700F, 0 8px 24px #0072BC14;
+  --shadow-sheet: 0 -8px 32px #00297024;
+  --shadow-mic:   0 10px 28px #00BAF259;
 
   /* ---- targets & motion ------------------------------------------------ */
   --tap-min: 48px;
