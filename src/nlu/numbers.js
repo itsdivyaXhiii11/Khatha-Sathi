@@ -224,7 +224,11 @@ const isNumericToken = (tok) => /^\d+(?:[.,]\d+)?$/.test(tok);
  * @returns {Array<{value:number, start:number, end:number, text:string, kind:'digits'|'words', confidence:number}>}
  */
 export function parseAmounts(text) {
-  const normalized = normalizeDigits(String(text ?? '')).toLowerCase();
+  // Speech/typed Hinglish often glues the currency word to the number: "200rs", "100rupees".
+  const normalized = normalizeDigits(String(text ?? ''))
+    .toLowerCase()
+    .replace(/(\d)\s*(?:rs\.?|rupees?|rupaye?|inr)(?=\s|$|[^\p{L}])/giu, '$1 ')
+    .replace(/(\d)\s*(?:रुपये|रुपया|रुपए|ರೂಪಾಯಿ)/gu, '$1 ');
   const rawTokens = normalized.split(/\s+/).filter(Boolean);
   if (!rawTokens.length) return [];
 

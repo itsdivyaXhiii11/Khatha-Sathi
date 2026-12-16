@@ -5,6 +5,8 @@
 //   resolveCustomer('Shanti ka do sau udhaar', customers)
 //   -> { ambiguous: true, candidates: [Shanti 1.0, Shanta 0.9], ask: 'Kaunse Shanti?' }
 
+import { parseAmount } from './numbers.js';
+
 // Script case endings, then romanised Kannada dative ('Rameshge', 'Shantige').
 // Latin suffixes are last so stripCaseSuffix picks them for Latin tokens; stripVariants
 // only offers them when the stem stays >= 5 chars, so a new customer actually named
@@ -32,13 +34,28 @@ const STOP = new Set([
   'ಹಿಂದಿರುಗಿಸಿದರು', 'ಹಿಂದಿರುಗಿಸಿದ', 'ಅಳಿಸಿ', 'ತಪ್ಪು', 'ಆ', 'ವಿಷಯ',
   'paavathi', 'pavathi', 'paavathisidaru', 'kattidaru', 'theerisidaru', 'kottaru',
   'ಬರೆಯಿರಿ', 'ಸಾಲ', 'ಮನ್ನಿಸಿ', 'ರದ್ದು',
-  'ಅಲ್ಲ', 'ಇಲ್ಲ', 'ಅಲ್ಲಾ', 'ಇಲ್ಲಾ', 'ಬೇಡ', 'alla', 'illa', 'illaa', 'beda'
+  'ಅಲ್ಲ', 'ಇಲ್ಲ', 'ಅಲ್ಲಾ', 'ಇಲ್ಲಾ', 'ಬೇಡ', 'alla', 'illa', 'illaa', 'beda',
+  // Devanagari / Hinglish transaction words. Without these, a Hindi transcript
+  // like "मोमो ने 200 रुपये उधार लिए" guessed "रुपये" as the customer name.
+  'रुपये', 'रुपया', 'रुपए', 'रुपय', 'रुपएं', 'उधार', 'उधर', 'उधारी', 'उधारि',
+  'दिए', 'दिया', 'देना', 'दूँ', 'दूंगा', 'दूंगी', 'देदो', 'दे', 'दो',
+  'लिए', 'लिया', 'लिये', 'लेना', 'लेनी', 'लिया', 'ले', 'लो',
+  'भुगतान', 'जमा', 'वापस', 'वापिस', 'चुकाए', 'चुकाया', 'चुकता', 'बाकी', 'कितना', 'कितने',
+  'आज', 'कल', 'परसों', 'है', 'हैं', 'था', 'थे', 'गया', 'गई', 'गए', 'किया', 'किये',
+  'करो', 'करदो', 'लिखो', 'लिख', 'लिखना', 'लिखा', 'खाता', 'खाते', 'साल', 'बताओ', 'बता',
+  'दिखाओ', 'रुको', 'रुक', 'रद्द', 'कैंसिल', 'हटा', 'हटाओ', 'हटा', 'गलत', 'सही', 'नहीं', 'ना',
+  'माफ', 'मुआफ', 'छोड़', 'छोड़ो', 'कुल', 'लिए', 'लिए', 'वाला', 'वाली', 'और', 'के', 'का', 'की', 'को', 'ने', 'से', 'में',
+  // Hinglish verb forms not already covered above
+  'liya', 'liye', 'lena', 'leni', 'le', 'lo', 'dunga', 'dungi', 'dedo', 'de do', 'kar', 'karo', 'kardo', 'karna', 'kiya', 'kiye', 'gaya', 'gayi', 'gaye', 'tha', 'the', 'thi', 'hain', 'ho', 'hoga', 'abhi', 'ab', 'is', 'us', 'in', 'me', 'mein', 'se', 'ka', 'ki', 'ke', 'ko', 'ne', 'na', 'ni', 'nu'
 ].map(normalizeName));
 
 const INTENT_WORDS = new Set([
   'udhaar', 'udhar', 'credit', 'payment', 'paid', 'pay', 'balance', 'total', 'hisab', 'hisaab',
   'kitna', 'baaki', 'baki', 'cancel', 'undo', 'ruko', 'hata', 'hatao', 'galat', 'sahi', 'writeoff',
   'maaf', 'muaf', 'chhod', 'jama', 'wapas', 'wapis', 'chukaye', 'bhugtan',
+  'diye', 'diya', 'dena', 'liya', 'liye', 'lena', 'dunga', 'dungi', 'dedo', 'de', 'do', 'le', 'lo',
+  'रुपये', 'रुपया', 'रुपए', 'रुपय', 'उधार', 'उधर', 'उधारी', 'दिए', 'दिया', 'देना', 'लिए', 'लिया', 'लेना',
+  'भुगतान', 'जमा', 'वापस', 'वापिस', 'चुकाए', 'चुकाया', 'बाकी', 'कितना', 'खाता', 'गलत', 'सही', 'नहीं', 'माफ', 'मुआफ', 'हटा', 'हटाओ', 'रद्द',
   'ಉಧಾರ', 'ರೂಪಾಯಿ', 'ಎಷ್ಟು', 'ಬಾಕಿ', 'ಹಿಸಾಬ್', 'ಒಟ್ಟು', 'ಜಮಾ', 'ಚುಕ್ತಾ', 'ಅಳಿಸಿ', 'ತಪ್ಪು', 'ಮನ್ನಿಸಿ'
 ].map(normalizeName));
 
@@ -212,15 +229,32 @@ export function resolveCustomer(text, customers = []) {
   };
 }
 
+/** Tokens that keep Indic vowel signs (matras) for display, e.g. मोमो, not मम. */
+function displayTokens(input) {
+  return String(input ?? '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[₹,.;:!?()"'“”‘’\-–—/\\|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+}
+
 /** Best-effort name for a customer the shop has not saved yet (P06: "Rakesh"). */
 function guessName(text) {
-  const toks = tokens(text);
+  const toks = displayTokens(text);
   for (let i = 0; i < toks.length; i++) {
-    const t = stripCaseSuffix(toks[i]);
-    if (!t || t.length < 3) continue;
-    if (STOP.has(t) || INTENT_WORDS.has(t) || /^\d+$/.test(t)) continue;
-    if (POSTPOSITIONS.has(toks[i + 1])) return prettify(t);
-    return prettify(t);
+    const raw = toks[i].replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, '');
+    if (!raw) continue;
+    const key = normalizeName(raw);
+    if (!key || key.length < 2) continue;
+    if (raw.length < 2 || /[\d०-९೦-೯]/.test(raw)) continue;
+    if (!/^[\p{L}\p{M}]+$/u.test(raw)) continue;
+    if (STOP.has(key) || INTENT_WORDS.has(key)) continue;
+    // Number words ("do sau", "teen sau") are amounts, never customer names.
+    if (parseAmount(raw) != null) continue;
+    return prettify(raw);
   }
   return null;
 }

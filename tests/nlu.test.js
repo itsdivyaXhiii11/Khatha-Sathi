@@ -349,6 +349,29 @@ test('parseEntry: bulk "Ramesh 340, Suresh 120" becomes two entries with own con
   assert.ok(r.entries.every((e) => e.confidence > 0 && e.asks !== undefined));
 });
 
+test('parseEntry: Hindi customer names keep their matras and transaction words are never names', async () => {
+  const r = await parseEntry('मोमो ने 200 रुपये उधार लिए', { customers: [], now: T0 });
+  assert.equal(r.customer.name, 'मोमो');
+  assert.equal(r.customer.isNew, true);
+  assert.equal(r.amount, 200);
+  assert.ok(r.asks.some((a) => a.code === 'new_customer'));
+  assert.ok(!r.asks.some((a) => a.code === 'customer_ambiguous'));
+
+  const noName = await parseEntry('200 रुपये उधार लिया', { customers: [], now: T0 });
+  assert.equal(noName.customer, null);
+  assert.equal(noName.amount, 200);
+  assert.ok(noName.asks.some((a) => a.code === 'customer_missing'));
+  assert.equal(noName.action, 'ask');
+});
+
+test('parseEntry: attached "rs" amount and existing Momo resolve cleanly', async () => {
+  const withMomo = [...CUSTOMERS, { id: 'c_momo', name: 'Momo', aliases: [] }];
+  const r = await parseEntry('momo ne 200rs udhar liya', { customers: withMomo, now: T0 });
+  assert.equal(r.customer.name, 'Momo');
+  assert.equal(r.amount, 200);
+  assert.equal(r.type, 'credit');
+});
+
 test('parseEntry: new customer is proposed, not written', async () => {
   const r = await parseEntry('Rakesh ka seven hundred udhaar', { customers: CUSTOMERS, now: T0 });
   assert.equal(r.customer.isNew, true);
