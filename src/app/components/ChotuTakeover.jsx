@@ -75,6 +75,7 @@ export default function ChotuTakeover({ onUseAppVoice }) {
   const [reply, setReply] = useState('');
   const [pending, setPending] = useState(null);
   const [showEdges, setShowEdges] = useState(false);
+  const [waking, setWaking] = useState(false);
   const [unlocked, setUnlocked] = useState(!settings.chotuVoiceLock);
   const [sessionId] = useState(sessionIdForEndpoint);
 
@@ -87,6 +88,7 @@ export default function ChotuTakeover({ onUseAppVoice }) {
   const closeTimerRef = useRef(null);
   const followUpTimerRef = useRef(null);
   const idleTimerRef = useRef(null);
+  const wakeFxTimerRef = useRef(null);
   const openRef = useRef(false);
   const turnsRef = useRef(0);
   const beginCaptureRef = useRef(null);
@@ -120,9 +122,12 @@ export default function ChotuTakeover({ onUseAppVoice }) {
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     if (followUpTimerRef.current) clearTimeout(followUpTimerRef.current);
     if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    if (wakeFxTimerRef.current) clearTimeout(wakeFxTimerRef.current);
     followUpTimerRef.current = null;
     idleTimerRef.current = null;
+    wakeFxTimerRef.current = null;
     turnsRef.current = 0;
+    setWaking(false);
     publishVoiceActive(false);
     setOpen(false);
     setPending(null);
@@ -431,7 +436,13 @@ export default function ChotuTakeover({ onUseAppVoice }) {
       chime();
       feedback.mic();
       setShowEdges(true);
+      setWaking(true);
+      if (wakeFxTimerRef.current) clearTimeout(wakeFxTimerRef.current);
       window.setTimeout(() => setShowEdges(false), 600);
+      wakeFxTimerRef.current = window.setTimeout(() => {
+        wakeFxTimerRef.current = null;
+        setWaking(false);
+      }, 950);
       setOpen(true);
       setTranscript('');
       setReply('');
@@ -461,6 +472,7 @@ export default function ChotuTakeover({ onUseAppVoice }) {
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     if (followUpTimerRef.current) clearTimeout(followUpTimerRef.current);
     if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    if (wakeFxTimerRef.current) clearTimeout(wakeFxTimerRef.current);
     cleanupCapture();
   }, [cleanupCapture]);
 
@@ -486,6 +498,14 @@ export default function ChotuTakeover({ onUseAppVoice }) {
       onClick={(event) => { if (event.target === event.currentTarget) close(); }}
     >
       {showEdges ? <div className="chotu-takeover__edges" aria-hidden="true" /> : null}
+      {waking ? (
+        <div className="chotu-takeover__flash" aria-hidden="true">
+          <div className="chotu-takeover__flash-text">
+            <span className="chotu-takeover__flash-dot" />
+            {t(lang, 'chotu.wakeHeard')}
+          </div>
+        </div>
+      ) : null}
       <button type="button" className="icon-btn chotu-takeover__close" onClick={close} aria-label={t(lang, 'common.close')}>
         <X size={22} />
       </button>
