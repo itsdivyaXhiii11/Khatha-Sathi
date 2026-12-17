@@ -5,10 +5,13 @@
 // open, but it is not an offline acoustic wake-word model. See docs/17-chotu-local.md.
 
 import { speechLang } from './i18n.js';
+import { gnaniConfigured } from './voice/config.js';
+import { createGnaniRecognizer } from './voice/gnani.js';
 
-// Friendly variants across English, Hindi and Kannada. The assistant name alone
-// ("Chotu") also wakes, so "Hey Chotu", "Hello Chotu", "अरे चोटू" and "चोटू" all work.
-const WAKE_RE = /(?:hey|hay|hi|hello|ok|okay|हे|अरे|ओ|है|हाय|हेलो|हैलो|ಹೇ|ಹಲೋ|ಏಯ್)?\s*(?:chotu|cho\s*tu|chootu|चोटू|ಚೋಟು|ಚೊಟು)(?![\p{L}\p{M}])/iu;
+// Friendly variants across English, Hindi and Kannada. STT often writes “Chotu”
+// as “chodo/choto”, “छोटू/चोटो” or “ಚೋಟೂ”, so include those spellings. The
+// assistant name alone also wakes, so “Hey Chotu”, “अरे चोटू” and “चोटू” work.
+const WAKE_RE = /(?:hey|hay|hi|hello|ok|okay|हे|है|अरे|ओ|हाय|हेलो|हैलो|ए|ऐ|ಹೇ|ಹಲೋ|ಏಯ್)?\s*(?:chotu|cho\s*tu|chootu|chodo|choto|chooto|चोटू|चोटु|चोटो|छोटू|छोटु|छोटो|शोटू|शोटु|ಚೋಟು|ಚೊಟು|ಚೋಟೂ|ಛೋಟು)(?![\p{L}\p{M}])/iu;
 
 export function isWakePhrase(text) {
   return WAKE_RE.test(String(text || '').normalize('NFKC'));
@@ -242,6 +245,127 @@ export function createLocalWakeWordListener({ settings, detect, onWake, onStatus
     try { context?.close(); } catch { /* ignore */ }
     try { stream?.getTracks().forEach((track) => track.stop()); } catch { /* ignore */ }
     node = null; context = null; stream = null;
+  };
+
+  return { start, stop, supported };
+}
+
+
+/* ------------------------------------------------------- relay wake phrase */
+
+/**
+ * Wake listener using the same Gnani streaming STT as the app's mic button
+ * (through the local relay). Useful when the browser's Web Speech service is
+ * unavailable or poor at Hinglish. Each Gnani session is short-lived; this
+ * wrapper re-opens it continuously until “Hey Chotu” is heard.
+ */
+export function createRelayWakeListener({ language = 'hi', onWake, onStatus, onError } = {}) {
+  const supported = typeof window !== 'undefined'
+    && typeof WebSocket !== 'undefined'
+    && typeof navigator !== 'undefined'
+    && Boolean(navigator.mediaDevices?.getUserMedia)
+    && gnaniConfigured();
+  let stopped = false;
+  let fired = false;
+  let blocked = false;
+  let failures = 0;
+  let recognizer = null;
+  let restartTimer = null;
+
+  const clearTimer = () => {
+    if (restartTimer) clearTimeout(restartTimer);
+    restartTimer = null;
+  };
+
+  const stop = () => {
+    stopped = true;
+    clearTimer();
+    try { recognizer?.abort?.(); } catch { /* ignore */ }
+    recognizer = null;
+  };
+
+  const trigger = (text) => {
+    if (stopped || fired) return;
+    fired = true;
+    clearTimer();
+    onStatus?.('woken');
+    try { recognizer?.abort?.(); } catch { /* ignore */ }
+    recognizer = null;
+    onWake?.(text);
+  };
+
+  const begin = () => {
+    if (stopped || fired) return;
+    const rec = createGnaniRecognizer({
+      lang: language,
+      hotwords: ['Hey Chotu', 'Chotu', 'हे चोटू', 'छोटू', 'ಚೋಟು'],
+      onInterim: (text) => {
+        failures = 0;
+        if (isWakePhrase(text)) trigger(text);
+      },
+      onFinal: (text) => {
+        if (isWakePhrase(text)) trigger(text);
+      },
+      onError: (code) => {
+        if (code === 'not-allowed') {
+          blocked = true;
+          onStatus?.('blocked');
+          onError?.('not-allowed');
+          return;
+        }
+        failures += 1;
+        if (failures >= 3) {
+          onError?.('relay-unavailable');
+          stop();
+        }
+      },
+      onEnd: () => {
+        if (recognizer === rec) recognizer = null;
+        if (stopped || fired) {
+          onStatus?.('stopped');
+          return;
+        }
+        if (blocked) return;
+        clearTimer();
+        restartTimer = setTimeout(begin, failures >= 1 ? 1500 : 250);
+      }
+    });
+    if (!rec) {
+      onError?.('relay-unavailable');
+      stop();
+      return;
+    }
+    recognizer = rec;
+    try {
+      const started = rec.start();
+      if (started && typeof started.then === 'function') {
+        started.then((ok) => {
+          if (ok === false && !blocked && !stopped && !fired) {
+            failures += 1;
+            if (failures >= 3) {
+              onError?.('relay-unavailable');
+              stop();
+            }
+          }
+        });
+      }
+    } catch {
+      failures += 1;
+    }
+    onStatus?.('listening');
+  };
+
+  const start = () => {
+    if (!supported) return false;
+    stopped = false;
+    fired = false;
+    blocked = false;
+    failures = 0;
+    clearTimer();
+    try { recognizer?.abort?.(); } catch { /* ignore */ }
+    recognizer = null;
+    begin();
+    return true;
   };
 
   return { start, stop, supported };

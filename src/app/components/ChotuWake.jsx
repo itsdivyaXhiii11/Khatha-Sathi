@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
-import { createWakePhraseListener, createLocalWakeWordListener } from '../lib/wake.js';
+import { createWakePhraseListener, createLocalWakeWordListener, createRelayWakeListener } from '../lib/wake.js';
+import { gnaniConfigured } from '../lib/voice/config.js';
 import { chotuWakeDetect } from '../lib/chotu.js';
 
 /**
@@ -16,6 +17,7 @@ export default function ChotuWake() {
   const listenerRef = useRef(null);
   const [voiceActive, setVoiceActive] = useState(Boolean(typeof window !== 'undefined' && window.__ksVoiceActive));
   const [localUnavailable, setLocalUnavailable] = useState(false);
+  const [relayUnavailable, setRelayUnavailable] = useState(false);
   const enabled = Boolean(settings.chotuEnabled && settings.chotuWakeEnabled)
     && !voiceActive;
 
@@ -30,6 +32,9 @@ export default function ChotuWake() {
     // Local openWakeWord needs a trained model; if it is unavailable, fall back
     // to the browser wake phrase automatically instead of staying silent.
     const localMode = settings.chotuWakeMode === 'local' && !localUnavailable;
+    // Prefer the Gnani relay when configured: same STT as the mic button, works
+    // across browsers and understands Hinglish/Hindi far better than Web Speech.
+    const relayMode = !localMode && gnaniConfigured() && !relayUnavailable;
     const publishStatus = (status) => {
       try {
         window.dispatchEvent(new CustomEvent('khatha:chotu-listening', {
@@ -45,6 +50,10 @@ export default function ChotuWake() {
     };
     let localHardFailure = false;
     const onError = (error) => {
+      if (relayMode && error === 'relay-unavailable') {
+        setRelayUnavailable(true);
+        return;
+      }
       if (localMode && (error === 'local-unavailable' || error === 'unsupported')) {
         localHardFailure = true;
         publishStatus('local-unavailable');
@@ -71,10 +80,14 @@ export default function ChotuWake() {
     };
     const listener = localMode
       ? createLocalWakeWordListener({ settings, detect: chotuWakeDetect, onWake, onError, onStatus })
-      : createWakePhraseListener({ language: settings.language, onWake, onError, onStatus });
+      : relayMode
+        ? createRelayWakeListener({ language: settings.language, onWake, onError, onStatus })
+        : createWakePhraseListener({ language: settings.language, onWake, onError, onStatus });
     listenerRef.current = listener;
     const started = listener.start();
-    if (localMode && started && typeof started.then === 'function') {
+    if (relayMode && started === false) {
+      setRelayUnavailable(true);
+    } else if (localMode && started && typeof started.then === 'function') {
       started.then((ok) => {
         if (ok === false && localHardFailure && listenerRef.current === listener) {
           publishStatus('local-unavailable');
@@ -95,7 +108,7 @@ export default function ChotuWake() {
       publishStatus('stopped');
       if (listenerRef.current === listener) listenerRef.current = null;
     };
-  }, [enabled, settings.language, settings.chotuWakeEnabled, settings.chotuWakeMode, settings.chotuEnabled, notify, localUnavailable]);
+  }, [enabled, settings.language, settings.chotuWakeEnabled, settings.chotuWakeMode, settings.chotuEnabled, notify, localUnavailable, relayUnavailable]);
 
   // Resume after a takeover/command finishes (its recogniser stopped at wake).
   useEffect(() => {

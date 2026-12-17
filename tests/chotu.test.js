@@ -22,6 +22,12 @@ test('wake phrase accepts English, Hindi and Kannada forms', () => {
   assert.equal(isWakePhrase('अरे चोटू सुनो'), true);
   assert.equal(isWakePhrase('ಹೇ ಚೋಟು'), true);
   assert.equal(isWakePhrase('ಚೋಟು'), true);
+  // Common STT misspellings of “Chotu” in Hindi/English/Kannada.
+  assert.equal(isWakePhrase('हे छोटू'), true);
+  assert.equal(isWakePhrase('अरे चोटो'), true);
+  assert.equal(isWakePhrase('hey chodo'), true);
+  assert.equal(isWakePhrase('choto suno'), true);
+  assert.equal(isWakePhrase('ಹೇ ಚೋಟೂ'), true);
   assert.equal(isWakePhrase('Ramesh ka 100 udhaar'), false);
   assert.equal(isWakePhrase('this is not a wake phrase'), false);
 });
@@ -190,6 +196,9 @@ test('orb: Chotu lives on the same page — wake opens the panel, never navigate
   assert.match(app, /<ChotuWake \/>[\s\S]{0,220}<ChotuOrb/);
   assert.match(orb, /khatha:chotu-rearm/);
   assert.match(orb, /chotu\.wakeTapToEnable/);
+  // When the Gnani relay is configured, wake uses the same STT as the mic button.
+  assert.match(wake, /createRelayWakeListener/);
+  assert.match(wake, /gnaniConfigured/);
   assert.match(orb, /khatha:chotu-wake/);
   assert.match(orb, /chotu-orb/);
   assert.match(orb, /chotu-panel/);
