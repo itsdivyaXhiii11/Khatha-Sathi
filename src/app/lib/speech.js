@@ -46,9 +46,9 @@ function createBrowserRecognizer({ lang = 'hi', onInterim, onFinal, onEnd, onErr
   rec.interimResults = true;
   rec.continuous = false;
   rec.maxAlternatives = 1;
-  // Use on-device recognition when the browser supports it (offline-friendly);
-  // browsers without the property simply ignore it.
-  if ('processLocally' in rec) {
+  // Offline: prefer on-device recognition when the browser supports it. Online,
+  // keep the standard engine which is more reliable across languages/browsers.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && 'processLocally' in rec) {
     try { rec.processLocally = true; } catch { /* ignore */ }
   }
 

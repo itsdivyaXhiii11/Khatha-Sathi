@@ -137,7 +137,7 @@ test('wake listener: a blocked first start can be re-armed by a later start()', 
   }
 });
 
-test('wake listener prefers on-device recognition and falls back when the pack is missing', async () => {
+test('wake listener uses the standard engine online, on-device offline with fallback', async () => {
   const instances = [];
   class FakeRecognition {
     constructor() { instances.push(this); this.processLocally = false; }
@@ -146,12 +146,22 @@ test('wake listener prefers on-device recognition and falls back when the pack i
     abort() { this.onend?.(); }
   }
   const previousWindow = globalThis.window;
+  const previousNavigator = globalThis.navigator;
   globalThis.window = { SpeechRecognition: FakeRecognition };
   try {
-    const listener = createWakePhraseListener({ language: 'hi', onWake: () => {}, onError: () => {} });
+    // Online: standard recognizer (reliable across languages).
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
+    let listener = createWakePhraseListener({ language: 'hi', onWake: () => {}, onError: () => {} });
+    assert.equal(listener.start(), true);
+    assert.equal(instances[0].processLocally, false);
+    listener.stop();
+
+    // Offline: try on-device; if the language pack is missing, fall back.
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
+    instances.length = 0;
+    listener = createWakePhraseListener({ language: 'hi', onWake: () => {}, onError: () => {} });
     assert.equal(listener.start(), true);
     assert.equal(instances[0].processLocally, true);
-    // On-device language pack missing -> retry with the standard recognizer.
     instances[0].onerror({ error: 'language-not-supported' });
     instances[0].onend();
     await new Promise((r) => setTimeout(r, 600));
@@ -161,6 +171,7 @@ test('wake listener prefers on-device recognition and falls back when the pack i
   } finally {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
+    Object.defineProperty(globalThis, 'navigator', { value: previousNavigator, configurable: true });
   }
 });
 
@@ -174,6 +185,11 @@ test('orb: Chotu lives on the same page — wake opens the panel, never navigate
   assert.doesNotMatch(wake, /navigate\('\/chotu'\)/);
   // Orb is mounted app-wide and listens for the wake event on the current page.
   assert.match(app, /<ChotuOrb onUseAppVoice=\{\(\) => startVoice\(\)\} \/>/);
+  // Wake listeners are mounted outside the route switch, so Notifications,
+  // Settings and every other screen share the same always-on wake phrase.
+  assert.match(app, /<ChotuWake \/>[\s\S]{0,220}<ChotuOrb/);
+  assert.match(orb, /khatha:chotu-rearm/);
+  assert.match(orb, /chotu\.wakeTapToEnable/);
   assert.match(orb, /khatha:chotu-wake/);
   assert.match(orb, /chotu-orb/);
   assert.match(orb, /chotu-panel/);

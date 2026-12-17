@@ -15,6 +15,7 @@ export default function ChotuWake() {
   const warnedRef = useRef(false);
   const listenerRef = useRef(null);
   const [voiceActive, setVoiceActive] = useState(Boolean(typeof window !== 'undefined' && window.__ksVoiceActive));
+  const [localUnavailable, setLocalUnavailable] = useState(false);
   const enabled = Boolean(settings.chotuEnabled && settings.chotuWakeEnabled)
     && !voiceActive;
 
@@ -26,14 +27,38 @@ export default function ChotuWake() {
 
   useEffect(() => {
     if (!enabled) return undefined;
-    const localMode = settings.chotuWakeMode === 'local';
+    // Local openWakeWord needs a trained model; if it is unavailable, fall back
+    // to the browser wake phrase automatically instead of staying silent.
+    const localMode = settings.chotuWakeMode === 'local' && !localUnavailable;
+    const publishStatus = (status) => {
+      try {
+        window.dispatchEvent(new CustomEvent('khatha:chotu-listening', {
+          detail: { active: status === 'listening', status }
+        }));
+      } catch { /* ignore */ }
+    };
     const onWake = () => {
       notify(t(settings.language, 'chotu.wakeHeard'), 'ok');
       // Wake in place: the takeover listens for this and opens over the
       // current page — no navigation to a separate Chotu page.
       window.dispatchEvent(new CustomEvent('khatha:chotu-wake'));
     };
+    let localHardFailure = false;
     const onError = (error) => {
+      if (localMode && (error === 'local-unavailable' || error === 'unsupported')) {
+        localHardFailure = true;
+        publishStatus('local-unavailable');
+        setLocalUnavailable(true);
+        return;
+      }
+      if (error === 'local-unavailable' || error === 'unsupported') {
+        publishStatus(error);
+        if (!warnedRef.current) {
+          warnedRef.current = true;
+          notify(t(settings.language, 'chotu.wakeUnsupported'), 'error');
+        }
+        return;
+      }
       if (warnedRef.current) return;
       warnedRef.current = true;
       if (error === 'not-allowed' || error === 'service-not-allowed') {
@@ -41,22 +66,36 @@ export default function ChotuWake() {
       }
     };
     const onStatus = (status) => {
-      try {
-        window.dispatchEvent(new CustomEvent('khatha:chotu-listening', {
-          detail: { active: status === 'listening', status }
-        }));
-      } catch { /* ignore */ }
+      if (status === 'listening') warnedRef.current = false;
+      publishStatus(status);
     };
     const listener = localMode
       ? createLocalWakeWordListener({ settings, detect: chotuWakeDetect, onWake, onError, onStatus })
       : createWakePhraseListener({ language: settings.language, onWake, onError, onStatus });
     listenerRef.current = listener;
-    listener.start();
+    const started = listener.start();
+    if (localMode && started && typeof started.then === 'function') {
+      started.then((ok) => {
+        if (ok === false && localHardFailure && listenerRef.current === listener) {
+          publishStatus('local-unavailable');
+          setLocalUnavailable(true);
+        }
+      }).catch(() => {
+        if (listenerRef.current === listener) setLocalUnavailable(true);
+      });
+    } else if (!localMode && started === false) {
+      publishStatus('unsupported');
+      if (!warnedRef.current) {
+        warnedRef.current = true;
+        notify(t(settings.language, 'chotu.wakeUnsupported'), 'error');
+      }
+    }
     return () => {
       listener.stop();
+      publishStatus('stopped');
       if (listenerRef.current === listener) listenerRef.current = null;
     };
-  }, [enabled, settings.language, settings.chotuWakeEnabled, settings.chotuWakeMode, settings.chotuEnabled, notify]);
+  }, [enabled, settings.language, settings.chotuWakeEnabled, settings.chotuWakeMode, settings.chotuEnabled, notify, localUnavailable]);
 
   // Resume after a takeover/command finishes (its recogniser stopped at wake).
   useEffect(() => {
@@ -73,9 +112,11 @@ export default function ChotuWake() {
     const rearm = () => listenerRef.current?.start();
     window.addEventListener('pointerdown', rearm, { once: true });
     window.addEventListener('keydown', rearm, { once: true });
+    window.addEventListener('khatha:chotu-rearm', rearm);
     return () => {
       window.removeEventListener('pointerdown', rearm);
       window.removeEventListener('keydown', rearm);
+      window.removeEventListener('khatha:chotu-rearm', rearm);
     };
   }, [enabled]);
 

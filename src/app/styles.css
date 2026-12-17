@@ -2585,14 +2585,22 @@ button, a, input, select, textarea { touch-action: manipulation; }
   gap: 4px;
 }
 .chotu-orb__hint {
+  font-family: inherit;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.35;
   color: #fff;
   background: linear-gradient(135deg, #0072BC, #005FA0);
   padding: 3px 9px;
+  border: 0;
   border-radius: 999px;
   box-shadow: 0 4px 14px rgba(0,114,188,0.35);
+  cursor: pointer;
+  max-width: 170px;
+  text-align: center;
 }
+.chotu-orb__hint.is-listening { background: #0B7A3E; }
+.chotu-orb__hint.needs-tap { background: #B42318; }
 .chotu-orb {
   width: 56px;
   height: 56px;

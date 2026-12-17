@@ -47,6 +47,7 @@ export default function ChotuOrb({ onUseAppVoice }) {
   const enabled = Boolean(settings.chotuEnabled);
   const wakeOn = Boolean(settings.chotuEnabled && settings.chotuWakeEnabled);
   const [wakeListening, setWakeListening] = useState(false);
+  const [wakeStatus, setWakeStatus] = useState('idle');
 
   const [open, setOpen] = useState(false);
   const [log, setLog] = useState([]);
@@ -291,7 +292,10 @@ export default function ChotuOrb({ onUseAppVoice }) {
   }, [startRecording]);
 
   useEffect(() => {
-    const onListening = (event) => setWakeListening(Boolean(event.detail?.active));
+    const onListening = (event) => {
+      setWakeListening(Boolean(event.detail?.active));
+      setWakeStatus(String(event.detail?.status || ''));
+    };
     window.addEventListener('khatha:chotu-listening', onListening);
     return () => window.removeEventListener('khatha:chotu-listening', onListening);
   }, []);
@@ -426,9 +430,22 @@ export default function ChotuOrb({ onUseAppVoice }) {
 
       <div className="chotu-orb-wrap">
         {wakeOn && !open ? (
-          <span className="chotu-orb__hint" aria-hidden="true">
-            {wakeListening ? t(lang, 'chotu.listeningForYou') : '“Hey Chotu”'}
-          </span>
+          <button
+            type="button"
+            className={`chotu-orb__hint${wakeListening ? ' is-listening' : ''}${wakeStatus === 'blocked' || wakeStatus === 'unsupported' ? ' needs-tap' : ''}`}
+            onClick={() => {
+              try { window.dispatchEvent(new CustomEvent('khatha:chotu-rearm')); } catch { /* ignore */ }
+            }}
+            aria-label={t(lang, 'chotu.wakeHintLabel')}
+          >
+            {wakeListening
+              ? t(lang, 'chotu.listeningForYou')
+              : wakeStatus === 'unsupported'
+                ? t(lang, 'chotu.wakeUnsupported')
+                : wakeStatus === 'blocked'
+                  ? t(lang, 'chotu.wakeTapToEnable')
+                  : '“Hey Chotu”'}
+          </button>
         ) : null}
         <button
           type="button"

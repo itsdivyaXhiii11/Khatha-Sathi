@@ -30,10 +30,10 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
   let fired = false;
   let blocked = false;
   let restartTimer = null;
-  // Prefer the browser's on-device recognizer when available (modern Chrome):
-  // wake works without sending audio to the cloud and can work offline once the
-  // language pack is installed. If unavailable, fall back to the normal engine.
-  let preferLocal = true;
+  // Only prefer the on-device recognizer when the browser is actually offline:
+  // online, the standard recognizer is more reliable across browsers/languages.
+  let preferLocal = typeof navigator !== 'undefined' && navigator.onLine === false;
+  let lastError = '';
 
   const start = () => {
     if (!supported) return false;
@@ -70,9 +70,10 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
       try { recognizer.processLocally = true; } catch { /* older browser */ }
     }
 
-    recognizer.onstart = () => onStatus?.('listening');
+    recognizer.onstart = () => { lastError = ''; onStatus?.('listening'); };
     recognizer.onresult = (event) => {
       if (fired) return;
+      lastError = '';
       let text = '';
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         text += ` ${event.results[i][0]?.transcript || ''}`;
@@ -86,8 +87,9 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
     };
     recognizer.onerror = (event) => {
       const error = event?.error || 'unknown';
+      lastError = error;
       if (preferLocal && ['language-not-supported', 'network', 'service-not-allowed'].includes(error)) {
-        // On-device pack missing/unavailable: retry on the standard recognizer.
+        // Offline on-device pack missing/unavailable: retry on the standard recognizer.
         preferLocal = false;
         return;
       }
@@ -107,7 +109,10 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
       }
       if (blocked) return; // wait for an explicit start() (user gesture) — no retry loop
       clearTimeout(restartTimer);
-      restartTimer = setTimeout(start, 450);
+      // Back off longer when the network/engine is unavailable so we do not spin.
+      const delay = lastError === 'network' ? 2000 : 450;
+      lastError = '';
+      restartTimer = setTimeout(start, delay);
     };
 
     try {
