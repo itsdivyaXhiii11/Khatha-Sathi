@@ -154,6 +154,35 @@ test('aaj ka total hisaab shows debited + credited totals and per-customer detai
   }
 });
 
+test('complete hisaab till date returns all-time totals with customer names', () => {
+  const fx = fixture();
+  for (const text of [
+    'complete hisaab', 'cmplt hissab', 'poora hisaab', 'sabka khata', 'complete data till date',
+    'total hisaab', 'पूरा हिसाब', 'ಸಂಪೂರ್ಣ ಲೆಕ್ಕ'
+  ]) {
+    const q = detectAnalyticsQuestion(text, { customers: fx.customers });
+    assert.deepEqual({ id: q?.id, period: q?.period }, { id: 'periodTotals', period: 'all' }, text);
+  }
+  const q = detectAnalyticsQuestion('complete hisaab', { customers: fx.customers });
+  const res = answerAnalyticsQuestion(q, { events: fx.events, customers: fx.customers, now: NOW });
+  // All effective entries, not just today: Ramesh 630/100, Suresh 1300/0, Kavitha 500/500.
+  assert.equal(res.credit, 2430);
+  assert.equal(res.payment, 600);
+  assert.equal(res.total, 3030);
+  assert.equal(res.net, 1830);
+  assert.equal(res.count, 7);
+  assert.deepEqual(
+    res.rows.map((r) => [r.name, r.credit, r.payment, r.net]),
+    [['Suresh', 1300, 0, 1300], ['Kavitha', 500, 500, 0], ['Ramesh', 630, 100, 530]]
+  );
+});
+
+test('named customer + complete hisaab stays a customer history ask', () => {
+  const fx = fixture();
+  const q = detectAnalyticsQuestion('Ramesh ka poora hisaab', { customers: fx.customers });
+  assert.deepEqual({ id: q?.id, name: 'Ramesh' }, { id: 'customerHistory', name: 'Ramesh' });
+});
+
 test('period totals do not hijack a per-customer balance question', () => {
   const fx = fixture();
   const q = detectAnalyticsQuestion('Ramesh ka aaj ka total kitna baaki hai?', { customers: fx.customers });

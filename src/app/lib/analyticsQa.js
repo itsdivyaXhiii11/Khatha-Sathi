@@ -99,17 +99,31 @@ export function detectAnalyticsQuestion(text, { customers = [] } = {}) {
     return { id: 'shopTotals', period: 'all' };
   }
 
-  // Customer history: a resolvable customer + history wording.
-  if (has(t, ['history', 'hisab dikhao', 'hisaab dikhao', 'purani entries', 'पिछली एंट्री', 'ಇತಿಹಾಸ', 'ಹಿಂದಿನ ನಮೂದು'])) {
-    const res = resolveCustomer(raw, customers);
-    if (res?.best?.customer?.id) return { id: 'customerHistory', period: 'all', customerId: res.best.customer.id };
+  // Totals / complete-hisaab wording. "all" + these words means every entry
+  // up to today; a specific period word narrows the window instead.
+  const periodTotalsWords = [
+    'total', 'hisaab', 'hisab', 'hissab', 'summary', 'data', 'details', 'entries', 'ledger', 'khata', 'khatha',
+    'कुल', 'हिसाब', 'हिस्साब', 'खाता', 'ಡೇಟಾ', 'ವಿವರ', 'ಹಿಸಾಬ್', 'ಒಟ್ಟು', 'ಲೆಕ್ಕ', 'ಖಾತೆ'
+  ];
+  const allTotalsWords = [
+    'complete', 'full', 'poora', 'pura', 'poori', 'sab', 'sabka', 'sabki', 'saara', 'sara', 'all',
+    'everything', 'till date', 'to date', 'ab tak', 'aaj tak', 'total',
+    'पूरा', 'पूरी', 'पूरे', 'सब', 'सबका', 'सारा', 'सभी', 'अब तक', 'आज तक',
+    'ಪೂರ್ಣ', 'ಪೂರ್ತಿ', 'ಎಲ್ಲ', 'ಎಲ್ಲಾ', 'ಇಲ್ಲಿಯವರೆಗೆ'
+  ];
+  const balanceWords = ['baaki', 'baki', 'outstanding', 'due', 'pending', 'बाकी', 'ಬಾಕಿ'];
+
+  // Customer history: a resolvable customer + history/totals wording.
+  const historyWords = ['history', 'hisab dikhao', 'hisaab dikhao', 'purani entries', 'पिछली एंट्री', 'ಇತಿಹಾಸ', 'ಹಿಂದಿನ ನಮೂದು'];
+  const customerRes = resolveCustomer(raw, customers);
+  if (customerRes?.best?.customer?.id
+    && (has(t, historyWords) || (has(t, allTotalsWords) && has(t, periodTotalsWords)))) {
+    return { id: 'customerHistory', period: 'all', customerId: customerRes.best.customer.id };
   }
 
-  // Day/period totals with per-customer details: "aaj ka total hisaab", "today's total".
-  // Explicit period + total/hisaab wording, unless they asked for a balance/outstanding.
-  const periodTotalsWords = ['total', 'hisaab', 'hisab', 'hissab', 'summary', 'कुल', 'हिसाब', 'हिस्साब', 'ಹಿಸಾಬ್', 'ಒಟ್ಟು', 'ಲೆಕ್ಕ'];
-  const balanceWords = ['baaki', 'baki', 'outstanding', 'due', 'pending', 'बाकी', 'ಬಾಕಿ'];
-  if (period !== 'all' && has(t, periodTotalsWords) && !has(t, balanceWords)) {
+  // Day/period/all-time totals with per-customer details: "aaj ka total hisaab",
+  // "complete hisaab", "poora khata till date". Never for balance/outstanding asks.
+  if (!has(t, balanceWords) && has(t, periodTotalsWords) && (period !== 'all' || has(t, allTotalsWords))) {
     return { id: 'periodTotals', period };
   }
 

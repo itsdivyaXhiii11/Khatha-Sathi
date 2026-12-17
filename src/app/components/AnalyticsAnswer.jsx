@@ -42,13 +42,12 @@ export function analyticsSentence(lang, result, { includeRows = true } = {}) {
       });
       if (!includeRows) return summary;
       const rows = result.rows || [];
-      const shown = rows.slice(0, 10).map((r) => t(lang, 'analytics.spoken.periodTotalsCustomer', {
+      const shown = rows.map((r) => t(lang, 'analytics.spoken.periodTotalsCustomer', {
         name: r.name,
         credit: rupees(r.credit || 0),
         payment: rupees(r.payment || 0),
         net: rupees(r.net || 0)
       }));
-      if (rows.length > 10) shown.push(t(lang, 'analytics.spoken.periodTotalsMore', { count: rows.length - 10 }));
       return [summary, ...shown].join('\n');
     }
     case 'shopTotals':
