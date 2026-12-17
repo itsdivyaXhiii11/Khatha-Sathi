@@ -73,7 +73,7 @@ Phase 3; the prototype is the reference, not `src/`.
 | 9 — Trust layer: receipts, disputes, staff mode, speaker enrollment | [14-trust-layer.md](14-trust-layer.md), `src/app/screens/DisputesInbox.jsx` | done (receipts queued locally; real WhatsApp/SMS send needs a backend relay) |
 | 10 — Everyday power: statements, bahi import, supplier khata, bulk review | [15-everyday-power.md](15-everyday-power.md), `src/app/screens/{Statement,BahiImport,Suppliers}.jsx` | done (statements via customer detail; bahi + suppliers via Reports; OCR best-effort with paste fallback) |
 | 11 — Offline-first & data safety | [16-offline-data-safety.md](16-offline-data-safety.md), `src/app/lib/backup.js`, `src/app/lib/storage.js` | implemented; manual airplane-mode sign-off remains |
-| 12 — Chotu local companion | [17-chotu-local.md](17-chotu-local.md), `services/chotu/`, `src/app/screens/Chotu.jsx` | implemented; wake phrase uses the browser speech service while the app is open |
+| 12 — Chotu local companion | [17-chotu-local.md](17-chotu-local.md), `services/chotu/`, `src/app/screens/Chotu.jsx` | implemented; wake phrase uses the relay/browser speech service, or a trained local model for fully offline wake |
 | 13 — Credit intelligence | [18-credit-intelligence.md](18-credit-intelligence.md), `src/app/lib/credit.js`, `backend/` | done; JS↔Python parity checked, native-speaker check of settlement wording remains |
 | Backend sync + receipt drain | [19-sync-and-receipts.md](19-sync-and-receipts.md), `src/app/lib/sync.js`, `POST /api/shops/{id}/sync` | done; mirror sync is fast-forward-only (conflicts refused), receipts send via relay when provider keys are configured |
 | 14 — Reminder calls & notifications | [19-reminder-calls.md](19-reminder-calls.md), `src/app/lib/reminders.js`, `src/app/components/ReminderCall.jsx` | done (in-app voice calls + browser notifications; real telephony/Web Push sending needs a backend) |
@@ -114,11 +114,15 @@ Vercel deploy needs the repo owner's Vercel authorization; Gnani needs its key/r
 
 ## What this prototype is, honestly
 
-- React + Vite, all client-side, ledger in IndexedDB (with an encrypted local snapshot when PIN is enabled). No server, no accounts, no sync.
-- The core voice loop uses the browser's Web Speech API. An optional local Chotu companion can
-  use Gnani STT/TTS and local SpeechBrain voice verification; see
-  [17-chotu-local.md](17-chotu-local.md). Keys remain in ignored local storage and are never
-  read from browser `VITE_*` variables (see [17-phase0-foundation.md](17-phase0-foundation.md)).
+- React + Vite PWA; the ledger lives in IndexedDB (with an encrypted local snapshot when PIN is
+  enabled). An optional Python backend mirrors it fast-forward-only, and an optional local Chotu
+  companion runs on `127.0.0.1:8790` for speech, command understanding and Paytm MCP tools.
+- The core voice loop uses browser Web Speech API or the Gnani relay. Chotu can also use Gnani
+  STT/TTS and local SpeechBrain voice verification; see [17-chotu-local.md](17-chotu-local.md).
+  Keys remain in ignored local storage and are never read from browser `VITE_*` variables (see
+  [17-phase0-foundation.md](17-phase0-foundation.md)).
 - Parsing is deterministic (`src/nlu/parse.js`) with an optional strict LLM cross-check, not open-ended generation.
+  Paytm MCP has an explicit mock mode (`PAYTM_MCP_MOCK=1`) with fake data and no real money; real
+  mode needs a merchant account with MCP access.
 - So Phase 1's spec describes the *target* product; gaps against today's code are marked
   **GAP** so we don't claim behaviour we haven't built.

@@ -1,79 +1,137 @@
-# Khatha-Sathi — Voice khata for kirana stores
+# Khatha-Sathi — Voice-first khata for kirana stores
 
-Speak or type in Kannada / Hindi / English ("Ramesh ka teen sau chalis udhaar") to record
-udhaar, payments, balance checks, corrections and undo — with a tamper-evident ledger and a
-spoken read-back.
+Khatha-Sathi turns a shopkeeper's paper khata into a voice-first ledger. Speak or type in
+Kannada, Hindi or English — *"Ramesh ko teen sau chalis udhaar"* — and Chotu records udhaar,
+payments, corrections and undo, reads it back for confirmation, and keeps a tamper-evident audit
+trail. The app works offline first and syncs when the network returns.
 
-## Run
+## What is in the app
+
+- **Voice-first entry + "Hey Chotu"**: wake the assistant from any screen, see the full-screen
+  flash, and keep asking follow-ups in place. Uses the Gnani relay when configured, otherwise
+  browser speech recognition with typed fallback.
+- **Deterministic khata engine**: number/name parsing, disambiguation, read-back and confirmation.
+  Amounts are always computed by the parser, never guessed by an LLM.
+- **Offline-first data**: IndexedDB storage, encrypted local snapshot with PIN, offline banner,
+  automatic sync on reconnect/focus/interval, and a hash-chained ledger with an anchored head.
+- **Customers and collections**: running balances, ageing buckets, history, reliability score,
+  safe credit check, settlement offers, collection forecast, statements, one-tap WhatsApp
+  reminders (with a prefilled `wa.me` fallback when direct sending is not configured).
+- **Reports and answers**: "aaj ka total hisaab" and "complete hisaab till date" with
+  customer-wise rows, CSV/XLSX exports, PIN-gated JSON backup, bahi import, supplier khata and a
+  disputes inbox.
+- **Paytm MCP demo (mock)**: an explicitly labelled demo mode exposes 8 Paytm tools with fake
+  data. No merchant account, PAN, KYC or real money is involved. See below.
+- **Tax and Warehouse previews**: clearly badged sample-data screens for planned features.
+
+## Run the app
 
 ```bash
 npm install
 npm start          # http://localhost:3000
 ```
 
-No API key is required. Without a Gnani relay the app uses browser Web Speech STT/TTS and typed
-fallback. Demo data: `http://localhost:3000/?demo=1`.
+No API key is required for the core app. Without a relay it uses browser Web Speech STT/TTS and
+the typed fallback. Try seeded demo data at `http://localhost:3000/?demo=1` (demo mode does not
+persist entries; the normal URL saves locally).
 
-Public front page: `landing.html` (built to `dist/landing.html`, served in dev at
-`/landing.html`) — the Chotu.ai landing design; every feature card deep-links into the app screen
-that implements it.
+Public front page: `landing.html` (`/landing.html` in dev) — feature cards deep-link into the
+implemented app screens. The developer-only ledger inspector is at `/ledger.html`.
 
-## Project docs (start here)
+## Optional: local Chotu companion
 
-Phase 1 is planned on paper before more UI: **[docs/](docs/README.md)**
-
-| Doc | What it settles |
-|---|---|
-| [`docs/01-spec.md`](docs/01-spec.md) | Acceptance spec: add, repay, correct, disambiguate, balance + accuracy targets |
-| [`docs/02-test-set.md`](docs/02-test-set.md) | The 60-utterance Kannada/Hindi/English benchmark (3 speakers × 4 noise beds) |
-| [`docs/03-feature-tiers.md`](docs/03-feature-tiers.md) | Core / Trust / Smart / Proof and the cut order |
-| [`docs/04-privacy-consent.md`](docs/04-privacy-consent.md) | Data map, consent scripts, opt-out |
-| [`docs/05-risks.md`](docs/05-risks.md) | Top risks, one mitigation each |
-| [`docs/06-keys-and-access.md`](docs/06-keys-and-access.md) | Gnani / LLM / WhatsApp / UPI access checklist |
-| [`docs/12-app-shell.md`](docs/12-app-shell.md) | App shell, onboarding, PWA |
-| [`docs/13-voice-loop.md`](docs/13-voice-loop.md) | Voice loop, confidence gate, read-back/cancel, noise baseline |
-| [`docs/board.md`](docs/board.md) | The 15-phase board |
-| [`design/`](design/prototype.html) | Phase 2: 16 wireframes, component gallery, clickable prototype ([tokens](design/tokens.css) · [wireframes](design/wireframes.html) · [components](design/components.html)) |
-
-Checks:
+Chotu can run as a local-only Python service on `127.0.0.1:8790` for Groq-based command
+understanding, Gnani speech and optional owner-voice verification. It never writes to the ledger;
+the browser saves only after explicit confirmation.
 
 ```bash
-npm test                 # unit + voice/NLU/ledger tests
-npm run build            # production build
-npm run noise:baseline   # parser-only noise baseline (no mic required)
+./scripts/setup-chotu.sh          # creates .local/chotu/.venv and .env
+# add your keys to .local/chotu/.env (never commit this file)
+./scripts/start-chotu.sh
+curl http://127.0.0.1:8790/health
 ```
 
-For real Gnani voice, run the relay with `GNANI_API_KEY` set and point the app at it with
-`VITE_GNANI_RELAY_URL` (see [`docs/06-keys-and-access.md`](docs/06-keys-and-access.md) and
-[`docs/13-voice-loop.md`](docs/13-voice-loop.md)). Audio recordings are git-ignored.
+Then open **Settings → Chotu assistant** in the app. See
+[`docs/17-chotu-local.md`](docs/17-chotu-local.md) for wake-word, voice-lock and setup details.
 
-## What the app includes
+### Paytm MCP demo mode
 
-| Area | What it does |
+The mock is opt-in and never touches real Paytm tokens or network endpoints. Add this line to
+your git-ignored `.local/chotu/.env` and restart the service:
+
+```bash
+PAYTM_MCP_MOCK=1
+```
+
+The UI then shows **Demo mode (mock)**, **Demo Shop (mock)** and "no real money", with 8 fake
+tools: payment link, order status, all orders, payment links, refunds, settlements by date,
+settlement orders and VPA validation.
+
+Real Paytm MCP mode requires a valid merchant account with MCP access (there is no Paytm MCP
+sandbox) and is configured in **Settings → Chotu assistant → Paytm MCP**. The mock is the
+default for demos and local development.
+
+## Optional: relay for Gnani / WhatsApp / SMS
+
+```bash
+npm run voice:relay    # keeps GNANI_API_KEY server-side for STT/TTS
+```
+
+Set `GNANI_API_KEY` and the other server-side keys in `.env.local` (see `.env.example`). Direct
+WhatsApp/SMS receipt and reminder sending needs `WHATSAPP_TOKEN` + `WHATSAPP_PHONE_ID` or
+`SMS_API_KEY` + `SMS_BASE_URL` on the relay; without them the app falls back to prefilled
+WhatsApp messages.
+
+## Checks
+
+```bash
+npm test                 # unit + voice/NLU/ledger/app tests
+npm run build            # production build
+npm run secrets:check    # verifies no secrets are tracked
+npm run noise:baseline   # parser-only noise baseline (no mic required)
+
+cd backend && pip install -r requirements-dev.txt && python -m pytest
+```
+
+## Project layout
+
+| Path | What it is |
 |---|---|
-| `src/nlu/` | Deterministic number parsing + intent parsing (credit/payment/balance/undo/correction), ambiguity asks |
-| `src/ledger/` | Append-only tamper-evident ledger (hash chain), derived balances/ageing, undo/correction events |
-| `src/app/` | React PWA shell: onboarding, home/customers/ask/reports, voice overlay, confirmation/read-back UI |
-| `src/app/lib/voice/` | Voice gate, Gnani streaming STT adapter, cached TTS, correction/undo target resolution |
-| `scripts/voice-relay.mjs` | Local relay that keeps `GNANI_API_KEY` server-side for Gnani STT/TTS |
-| `testset/` + `scripts/noise-test.mjs` | 60-utterance benchmark manifest and noise baseline scorer |
-| `src/app/lib/export.js` + `xlsx.js` | Reports downloads: localized CSV and a real `.xlsx` Excel workbook (headers/types in en/hi/kn, signed numeric amounts), plus PIN-gated JSON backup |
-| `src/app/lib/credit.js` + `backend/` | Phase 13 credit intelligence — reliability score, safe credit check (also by voice: *"Ramesh ko 500 aur de sakta hoon?"*), settlement offers, collections forecast, Learn Your Shop. Same deterministic rules in JS (offline PWA) and the Python FastAPI backend (`cd backend && pip install -r requirements-dev.txt && python -m pytest`, then `uvicorn app.main:app`). See [`docs/18-credit-intelligence.md`](docs/18-credit-intelligence.md). |
+| `src/app/` | React PWA shell: screens, components, styles, voice/wake/sync/storage helpers |
+| `src/ledger/` | Append-only hash-chained ledger, derived balances/ageing, audit inspector |
+| `src/nlu/` | Deterministic number/name parsing and intent parsing |
+| `src/landing/` | Public Chotu.ai landing page |
+| `services/chotu/` | Local FastAPI companion: chat, Gnani speech, voice auth, Paytm MCP (real + mock) |
+| `backend/` | Optional Python mirror for sync and credit-intelligence parity |
+| `scripts/` | Dev/voice relay, noise benchmark, Chotu setup/start, secret checks |
+| `tests/` | Node test suite |
+| `testset/` | 60-utterance benchmark manifest, consent sheet and parser-only baseline |
+| `docs/` | Spec, design system, phase notes, field-validation kit and pilot kit |
+| `design/` | Reference wireframes, tokens and clickable prototype |
+
+Start with [`docs/README.md`](docs/README.md) for the full paper trail, and
+[`docs/06-keys-and-access.md`](docs/06-keys-and-access.md) for keys and access.
+
+## Honest limits
+
+- **Paytm**: real MCP needs a merchant account with MCP access; demo mode is explicitly mock and
+  moves no money.
+- **WhatsApp/SMS**: direct delivery needs provider credentials on the relay; otherwise the app
+  opens a prefilled message.
+- **Wake word**: browser speech recognition works while the app is open; fully offline wake needs
+  a trained local openWakeWord model (`hey_chotu.onnx`). Without it, browser/relay speech is used.
+- **Voice keys**: real Gnani STT/TTS needs `GNANI_API_KEY` on the relay and
+  `VITE_GNANI_RELAY_URL` for the app. Keys are never committed.
+- **Previews**: Tax summaries and Warehouse stock use sample data and are clearly badged; they do
+  not touch the real ledger.
+- **Data**: the browser is the source of truth. The Python backend is an optional fast-forward-only
+  mirror; diverged copies are refused rather than overwritten. Supplier khata is not synced yet.
+- **Noise benchmark**: round-1 audio evidence is pending; the committed baseline is parser-only
+  (see [`docs/13-voice-loop.md`](docs/13-voice-loop.md)).
 
 ## Attribution
 
-The visual layout and sample data started from a recreation of the public Khata Saathi prototype UI
-(the original prototype files were removed in a repo cleanup; see git history). The shipped app lives in
-`src/app/`, the public landing page in `src/landing/`, and the ledger/NLU engines in `src/ledger/` + `src/nlu/`.
-
-## Limits (honest)
-
-- Without a Gnani relay/key, speech uses the browser Web Speech API (best in Chrome/Edge); typed commands work everywhere.
-- Real Gnani STT/TTS needs `GNANI_API_KEY` in the relay environment and `VITE_GNANI_RELAY_URL` in the app. Keys are never committed.
-- Noise round 1 audio evidence is pending; the committed baseline is parser-only (see `docs/13-voice-loop.md`).
-- Data lives in the browser (localStorage/IDB) first. The Python backend in `backend/` is an optional mirror: set its address in Settings → Backend sync for fast-forward-only sync (diverged copies are refused, never overwritten — see [`docs/19-sync-and-receipts.md`](docs/19-sync-and-receipts.md)). Supplier khata is not synced yet; WhatsApp/SMS receipt sending needs provider keys on the relay (`WHATSAPP_TOKEN`/`WHATSAPP_PHONE_ID`).
-- Number words are covered up to crores in Hindi/Hinglish, English and Kannada (script + roman, including fused 21-99 compounds and ಅರ್ಧ/ಕಾಲು/ಮುಕ್ಕಾಲು fractions).
-- An LLM draft cross-check is optional: set `LLM_API_KEY`/`LLM_MODEL` on `npm run llm:relay` and enable it in Settings. The deterministic parser always decides the amount.
-- Customer receipts queue locally by default; real WhatsApp/SMS delivery is optional via the same relay (`WHATSAPP_TOKEN`/`WHATSAPP_PHONE_ID` or `SMS_API_KEY`/`SMS_BASE_URL`, endpoint set in Settings). Outside Meta's 24-hour customer-service window, set `WHATSAPP_TEMPLATE_NAME` (+ `WHATSAPP_TEMPLATE_LANG`) on the relay to send an approved template with the receipt text as `{{1}}`.
-- Paytm MCP is built into the local Chotu companion: Settings → Chotu assistant → Paytm MCP → Connect Paytm logs in with the merchant account, and a keepalive thread keeps the MCP session active for payment links, order status, refunds and settlements (see [`docs/17-chotu-local.md`](docs/17-chotu-local.md)).
-- The hash chain is anchored: the last saved head is kept separately (`ks-anchor-v1`), so deleting the tail of the log is detected on load.
+The visual layout and sample data started from a recreation of the public Khata Saathi prototype
+UI (the original prototype files were removed in a repo cleanup; see git history). The shipped app
+lives in `src/app/`, the public landing page in `src/landing/`, and the ledger/NLU engines in
+`src/ledger/` + `src/nlu/`.
