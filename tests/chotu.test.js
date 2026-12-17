@@ -15,10 +15,15 @@ import { DEFAULT_SETTINGS } from '../src/app/lib/settings.js';
 test('wake phrase accepts English, Hindi and Kannada forms', () => {
   assert.equal(isWakePhrase('Hey Chotu, Ramesh ka 100 udhaar'), true);
   assert.equal(isWakePhrase('hay cho tu'), true);
+  assert.equal(isWakePhrase('Hello Chotu'), true);
+  assert.equal(isWakePhrase('Chotu'), true);
   assert.equal(isWakePhrase('हे चोटू'), true);
+  assert.equal(isWakePhrase('हैलो चोटू'), true);
+  assert.equal(isWakePhrase('अरे चोटू सुनो'), true);
   assert.equal(isWakePhrase('ಹೇ ಚೋಟು'), true);
-  assert.equal(isWakePhrase('Hello Chotu'), false);
+  assert.equal(isWakePhrase('ಚೋಟು'), true);
   assert.equal(isWakePhrase('Ramesh ka 100 udhaar'), false);
+  assert.equal(isWakePhrase('this is not a wake phrase'), false);
 });
 
 test('Chotu endpoint and language helpers are safe defaults', () => {

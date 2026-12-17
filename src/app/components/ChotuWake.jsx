@@ -28,7 +28,6 @@ export default function ChotuWake() {
     if (!enabled) return undefined;
     const localMode = settings.chotuWakeMode === 'local';
     const onWake = () => {
-      try { window.sessionStorage.setItem('ks-chotu-wake', '1'); } catch { /* private mode */ }
       notify(t(settings.language, 'chotu.wakeHeard'), 'ok');
       // Wake in place: the takeover listens for this and opens over the
       // current page — no navigation to a separate Chotu page.
@@ -77,6 +76,24 @@ export default function ChotuWake() {
     return () => {
       window.removeEventListener('pointerdown', rearm);
       window.removeEventListener('keydown', rearm);
+    };
+  }, [enabled]);
+
+  // Browsers suspend speech recognition in background tabs or after network
+  // hiccups; re-arm when the app is focused/visible again so "Hey Chotu" stays live.
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const rearm = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      listenerRef.current?.start();
+    };
+    document.addEventListener('visibilitychange', rearm);
+    window.addEventListener('focus', rearm);
+    window.addEventListener('online', rearm);
+    return () => {
+      document.removeEventListener('visibilitychange', rearm);
+      window.removeEventListener('focus', rearm);
+      window.removeEventListener('online', rearm);
     };
   }, [enabled]);
 

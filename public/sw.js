@@ -1,4 +1,4 @@
-const CACHE = 'khatha-sathi-v5';
+const CACHE = 'khatha-sathi-v6';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {

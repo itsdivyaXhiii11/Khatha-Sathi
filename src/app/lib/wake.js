@@ -6,7 +6,9 @@
 
 import { speechLang } from './i18n.js';
 
-const WAKE_RE = /(?:hey|hay|hi|ok|okay|हे|अरे|ओ|ಹೇ)\s*(?:chotu|cho\s*tu|chootu|चोटू|ಚೋಟು|ಚೊಟು)/i;
+// Friendly variants across English, Hindi and Kannada. The assistant name alone
+// ("Chotu") also wakes, so "Hey Chotu", "Hello Chotu", "अरे चोटू" and "चोटू" all work.
+const WAKE_RE = /(?:hey|hay|hi|hello|ok|okay|हे|अरे|ओ|है|हाय|हेलो|हैलो|ಹೇ|ಹಲೋ|ಏಯ್)?\s*(?:chotu|cho\s*tu|chootu|चोटू|ಚೋಟು|ಚೊಟು)(?![\p{L}\p{M}])/iu;
 
 export function isWakePhrase(text) {
   return WAKE_RE.test(String(text || '').normalize('NFKC'));
@@ -36,6 +38,19 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
     stopped = false;
     blocked = false;
     fired = false;
+    clearTimeout(restartTimer);
+    restartTimer = null;
+    if (recognizer) {
+      // Re-arm cleanly after tab focus/visibility changes; detach handlers first
+      // so the old recognizer's onend cannot restart a second listener.
+      const previous = recognizer;
+      recognizer = null;
+      previous.onstart = null;
+      previous.onresult = null;
+      previous.onerror = null;
+      previous.onend = null;
+      try { previous.abort?.(); } catch { /* ignore */ }
+    }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     try {
       recognizer = new Recognition();
@@ -172,7 +187,15 @@ export function createLocalWakeWordListener({ settings, detect, onWake, onStatus
   };
 
   const start = async () => {
-    if (!supported || stopped) return false;
+    if (!supported) return false;
+    stopped = false;
+    fired = false;
+    if (stream || context || node) {
+      try { node?.disconnect(); } catch { /* ignore */ }
+      try { context?.close(); } catch { /* ignore */ }
+      try { stream?.getTracks().forEach((track) => track.stop()); } catch { /* ignore */ }
+      node = null; context = null; stream = null;
+    }
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const AudioCtor = window.AudioContext || window.webkitAudioContext;

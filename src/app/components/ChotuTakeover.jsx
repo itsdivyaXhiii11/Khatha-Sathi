@@ -23,7 +23,7 @@ import {
  */
 
 const SESSION_KEY = 'ks-chotu-session-v1';
-const CLOSE_RE = /(band\s*karo|band\s*karlo|cancel|बंद करो|बन्द करो|रद्द करो)/i;
+const CLOSE_RE = /(band\s*karo|band\s*karlo|cancel|stop|exit|quit|good\s*bye|bye(?:\s+chotu)?|that'?s\s+all|bas\s+karo|enough|बंद करो|बन्द करो|रद्द करो|स्टॉप|बस|ಬಂದ್|ನಿಲ್ಲಿಸಿ|ಸಾಕು)/i;
 
 function sessionIdForEndpoint() {
   try {
@@ -85,6 +85,12 @@ export default function ChotuTakeover({ onUseAppVoice }) {
   const audioCtxRef = useRef(null);
   const rafRef = useRef(null);
   const closeTimerRef = useRef(null);
+  const followUpTimerRef = useRef(null);
+  const idleTimerRef = useRef(null);
+  const openRef = useRef(false);
+  const turnsRef = useRef(0);
+  const beginCaptureRef = useRef(null);
+  openRef.current = open;
   const stateRef = useRef(stateName);
   stateRef.current = stateName;
   const settingsRef = useRef(settings);
@@ -108,9 +114,15 @@ export default function ChotuTakeover({ onUseAppVoice }) {
   }, []);
 
   const close = useCallback(() => {
+    openRef.current = false;
     cleanupCapture();
     stopSpeaking();
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    if (followUpTimerRef.current) clearTimeout(followUpTimerRef.current);
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    followUpTimerRef.current = null;
+    idleTimerRef.current = null;
+    turnsRef.current = 0;
     publishVoiceActive(false);
     setOpen(false);
     setPending(null);
@@ -169,7 +181,23 @@ export default function ChotuTakeover({ onUseAppVoice }) {
     }
   }, [addCustomer, append, customers, lang, matchCustomer, sendReceipt, undo]);
 
-  const finishWithReply = useCallback(async (text, { entries = null, session = sessionId, holdMs = 1800 } = {}) => {
+  // Gemini/Siri-style conversation: after answering, keep the takeover open and
+  // listen again for follow-up questions instead of closing or navigating away.
+  const scheduleFollowUp = useCallback((delay = 550, { resetIdle = true } = {}) => {
+    if (!openRef.current) return;
+    if (followUpTimerRef.current) clearTimeout(followUpTimerRef.current);
+    if (resetIdle) {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = setTimeout(() => { if (openRef.current) close(); }, 30000);
+    }
+    followUpTimerRef.current = setTimeout(() => {
+      followUpTimerRef.current = null;
+      if (!openRef.current) return;
+      beginCaptureRef.current?.({ keepReply: true });
+    }, delay);
+  }, [close]);
+
+  const finishWithReply = useCallback(async (text, { entries = null, session = sessionId, holdMs = 1800, followUp = true } = {}) => {
     setReply(text);
     if (entries?.length) {
       // Service already confirmed via voice ("awaiting_local_commit") is handled by caller.
@@ -179,13 +207,16 @@ export default function ChotuTakeover({ onUseAppVoice }) {
     }
     setStateName('speaking');
     await speakText(text, lang).catch(() => {});
+    if (!openRef.current) return;
     setStateName('done');
-    closeTimerRef.current = setTimeout(() => close(), holdMs);
-  }, [close, lang, sessionId]);
+    if (followUp) scheduleFollowUp(600);
+    else closeTimerRef.current = setTimeout(() => close(), holdMs);
+  }, [close, lang, scheduleFollowUp, sessionId]);
 
   const handleCommand = useCallback(async (rawText) => {
     const text = String(rawText || '').trim();
     if (!text) {
+      if (turnsRef.current > 0) { scheduleFollowUp(600, { resetIdle: false }); return; }
       setStateName('not-recognised');
       setReply(t(lang, 'chotu.notRecognised'));
       closeTimerRef.current = setTimeout(() => close(), 2200);
@@ -195,6 +226,9 @@ export default function ChotuTakeover({ onUseAppVoice }) {
       close();
       return;
     }
+    if (followUpTimerRef.current) { clearTimeout(followUpTimerRef.current); followUpTimerRef.current = null; }
+    if (idleTimerRef.current) { clearTimeout(idleTimerRef.current); idleTimerRef.current = null; }
+    turnsRef.current += 1;
     setTranscript(text);
     setStateName('thinking');
     try {
@@ -224,7 +258,7 @@ export default function ChotuTakeover({ onUseAppVoice }) {
         setReply(changed || answer);
         setStateName('done');
         notify(t(lang, 'chotu.committed'), 'ok');
-        closeTimerRef.current = setTimeout(() => close(), 1800);
+        scheduleFollowUp(700);
         return;
       }
       await finishWithReply(answer, { entries: entries.length ? entries : null });
@@ -232,12 +266,20 @@ export default function ChotuTakeover({ onUseAppVoice }) {
     } catch (error) {
       setReply(error?.message || t(lang, 'chotu.transcribeFailed'));
       setStateName('not-recognised');
-      closeTimerRef.current = setTimeout(() => close(), 2600);
+      scheduleFollowUp(1400);
     }
-  }, [close, commitEntries, customers, events, finishWithReply, lang, notify, sessionId, totals]);
+  }, [close, commitEntries, customers, events, finishWithReply, lang, notify, scheduleFollowUp, sessionId, totals]);
 
   const startVolumeOrb = useCallback(async () => {
     try {
+      if (streamRef.current) {
+        try { streamRef.current.getTracks().forEach((track) => track.stop()); } catch { /* ignore */ }
+        streamRef.current = null;
+      }
+      if (audioCtxRef.current) {
+        try { audioCtxRef.current.close(); } catch { /* ignore */ }
+        audioCtxRef.current = null;
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
       });
@@ -327,9 +369,10 @@ export default function ChotuTakeover({ onUseAppVoice }) {
     }
   }, [close, handleCommand, lang, t]);
 
-  const beginCapture = useCallback(async () => {
+  const beginCapture = useCallback(async ({ keepReply = false } = {}) => {
+    if (followUpTimerRef.current) { clearTimeout(followUpTimerRef.current); followUpTimerRef.current = null; }
     setTranscript('');
-    setReply('');
+    if (!keepReply) setReply('');
     setPending(null);
     setStateName('listening');
     const needsRecorder = settingsRef.current.chotuVoiceLock && !unlockedRef.current;
@@ -349,9 +392,14 @@ export default function ChotuTakeover({ onUseAppVoice }) {
         onEnd: () => {
           if (finalText.trim()) handleCommand(finalText);
           else if (stateRef.current === 'listening') {
-            setStateName('not-recognised');
-            setReply(t(lang, 'chotu.notRecognised'));
-            closeTimerRef.current = setTimeout(() => close(), 2200);
+            if (turnsRef.current > 0) {
+              // Follow-up window: silence just re-arms the mic until the idle timeout.
+              scheduleFollowUp(700, { resetIdle: false });
+            } else {
+              setStateName('not-recognised');
+              setReply(t(lang, 'chotu.notRecognised'));
+              closeTimerRef.current = setTimeout(() => close(), 2200);
+            }
           }
         },
         onError: () => {
@@ -366,20 +414,31 @@ export default function ChotuTakeover({ onUseAppVoice }) {
     } catch {
       await startRecorderPath();
     }
-  }, [close, handleCommand, lang, startRecorderPath, startVolumeOrb]);
+  }, [close, handleCommand, lang, scheduleFollowUp, startRecorderPath, startVolumeOrb]);
+  beginCaptureRef.current = beginCapture;
 
   // Wake event → chime, edge blink, takeover. Pauses the wake listener while open.
   useEffect(() => {
     const onWake = () => {
       if (!settingsRef.current.chotuEnabled) return;
+      openRef.current = true;
+      turnsRef.current = 0;
+      if (followUpTimerRef.current) clearTimeout(followUpTimerRef.current);
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      followUpTimerRef.current = null;
+      idleTimerRef.current = null;
       publishVoiceActive(true);
       chime();
       feedback.mic();
       setShowEdges(true);
       window.setTimeout(() => setShowEdges(false), 600);
       setOpen(true);
+      setTranscript('');
+      setReply('');
+      setPending(null);
       setStateName('listening');
-      beginCapture();
+      // Small gap so the wake recognizer fully releases the mic before we listen.
+      window.setTimeout(() => { if (openRef.current) beginCapture(); }, 140);
     };
     window.addEventListener('khatha:chotu-wake', onWake);
     return () => window.removeEventListener('khatha:chotu-wake', onWake);
@@ -400,6 +459,8 @@ export default function ChotuTakeover({ onUseAppVoice }) {
 
   useEffect(() => () => {
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    if (followUpTimerRef.current) clearTimeout(followUpTimerRef.current);
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
     cleanupCapture();
   }, [cleanupCapture]);
 
@@ -461,7 +522,7 @@ export default function ChotuTakeover({ onUseAppVoice }) {
                   setReply(changed);
                   setStateName('done');
                   notify(t(lang, 'chotu.committed'), 'ok');
-                  closeTimerRef.current = setTimeout(() => close(), 1800);
+                  scheduleFollowUp(700);
                 } catch (error) {
                   setReply(error?.message || t(lang, 'chotu.commitFailed'));
                   setStateName('not-recognised');

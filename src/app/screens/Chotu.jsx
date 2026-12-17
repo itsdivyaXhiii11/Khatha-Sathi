@@ -5,7 +5,7 @@ import { t } from '../lib/i18n.js';
 import { feedback } from '../lib/feedback.js';
 import { navigate } from '../lib/router.js';
 import { speakText } from '../lib/speech.js';
-import { createWakePhraseListener, wakePhraseSupported } from '../lib/wake.js';
+import { wakePhraseSupported } from '../lib/wake.js';
 import { analyticsSentence } from '../components/AnalyticsAnswer.jsx';
 import { detectAnalyticsQuestion, answerAnalyticsQuestion } from '../lib/analyticsQa.js';
 import {
@@ -362,33 +362,6 @@ export default function Chotu({ lang }) {
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== 'inactive') recorder.stop();
   };
-
-  useEffect(() => {
-    let wake = false;
-    try {
-      wake = window.sessionStorage.getItem('ks-chotu-wake') === '1';
-      if (wake) window.sessionStorage.removeItem('ks-chotu-wake');
-    } catch { /* private mode */ }
-    if (!wake || !enabled) return undefined;
-    const timer = setTimeout(() => commandRef.current?.(), 700);
-    return () => clearTimeout(timer);
-  }, [enabled]);
-
-  useEffect(() => {
-    if (!enabled || !settings.chotuWakeEnabled || !wakePhraseSupported() || recording || busy || pending || appVoiceActive) return undefined;
-    const listener = createWakePhraseListener({
-      language: lang,
-      onWake: () => {
-        notify(t(lang, 'chotu.wakeHeard'), 'ok');
-        commandRef.current?.();
-      },
-      onError: (error) => {
-        if (error === 'not-allowed' || error === 'service-not-allowed') notify(t(lang, 'chotu.micBlocked'), 'error');
-      }
-    });
-    listener.start();
-    return () => listener.stop();
-  }, [enabled, settings.chotuWakeEnabled, lang, recording, busy, pending, appVoiceActive, notify]);
 
   const verifyVoice = async () => {
     if (busy) return;
