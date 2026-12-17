@@ -32,7 +32,7 @@ const KIND_ICON = {
 
 export default function Notifications({ lang }) {
   const {
-    customers, events, settings, updateSettings, notify, append,
+    customers, events, settings, updateSettings, notify, sendWhatsAppMessage,
     getOpenDisputes, getMessages, storageWarning, profileById
   } = useApp();
 
@@ -120,18 +120,25 @@ export default function Notifications({ lang }) {
         approved,
         body: effectiveBody,
         now: Date.now(),
-        sender: async (message) => append('message', {
+        sender: async (message) => sendWhatsAppMessage({
           customerId: message.customerId,
           channel: 'whatsapp',
           body: message.body,
-          purpose: message.purpose,
-          status: 'queued',
-          source: 'notification-centre'
+          purpose: message.purpose
         })
       });
       if (result.queued) {
-        feedback.success();
-        notify(t(lang, 'notifications.queuedOk'), 'ok');
+        if (result.result?.delivered) {
+          feedback.success();
+          notify(t(lang, 'notifications.sentOk'), 'ok');
+        } else if (result.result?.skipped) {
+          feedback.tap();
+          notify(t(lang, 'notifications.fallbackOpened'), 'error');
+          window.open(wa.href, '_blank', 'noopener');
+        } else {
+          feedback.error();
+          notify(t(lang, 'notifications.failedQueued'), 'error');
+        }
       } else {
         feedback.error();
         notify(t(lang, 'notifications.blocked'), 'error');

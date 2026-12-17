@@ -123,3 +123,39 @@ test('unsupported analytics asks say so instead of inventing numbers', () => {
   const q = detectAnalyticsQuestion('Show me a chart of daily sales', { customers: fx.customers });
   assert.equal(q?.id, 'unsupported');
 });
+
+test('aaj ka total hisaab shows debited + credited totals and per-customer details', () => {
+  const ledger = createLedger({ now: () => NOW });
+  const ramesh = ledger.addCustomer({ name: 'Ramesh' }).customer;
+  const suresh = ledger.addCustomer({ name: 'Suresh' }).customer;
+  ledger.append('credit', { customerId: ramesh.id, amount: 200 }, { at: NOW - 3600_000 });
+  ledger.append('payment', { customerId: ramesh.id, amount: 50 }, { at: NOW - 1800_000 });
+  ledger.append('payment', { customerId: suresh.id, amount: 100 }, { at: NOW - 600_000 });
+  // Yesterday's credit must not be included in today's totals.
+  ledger.append('credit', { customerId: suresh.id, amount: 999 }, { at: NOW - D });
+  const fx = { events: ledger.getEvents(), customers: ledger.getCustomers() };
+
+  for (const text of ['aaj ka total hisaab', 'today total', 'आज का कुल हिसाब', 'ಇಂದು ಒಟ್ಟು ಲೆಕ್ಕ']) {
+    const q = detectAnalyticsQuestion(text, { customers: fx.customers });
+    assert.deepEqual({ id: q?.id, period: q?.period }, { id: 'periodTotals', period: 'today' }, text);
+    const res = answerAnalyticsQuestion(q, { events: fx.events, customers: fx.customers, now: NOW });
+    assert.equal(res.credit, 200, text);
+    assert.equal(res.payment, 150, text);
+    assert.equal(res.total, 350, text);
+    assert.equal(res.net, 50, text);
+    assert.equal(res.creditCount, 1, text);
+    assert.equal(res.paymentCount, 2, text);
+    assert.equal(res.count, 3, text);
+    assert.deepEqual(
+      res.rows.map((r) => [r.name, r.credit, r.payment, r.net, r.count]),
+      [['Ramesh', 200, 50, 150, 2], ['Suresh', 0, 100, -100, 1]],
+      text
+    );
+  }
+});
+
+test('period totals do not hijack a per-customer balance question', () => {
+  const fx = fixture();
+  const q = detectAnalyticsQuestion('Ramesh ka aaj ka total kitna baaki hai?', { customers: fx.customers });
+  assert.notEqual(q?.id, 'periodTotals');
+});

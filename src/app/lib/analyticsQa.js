@@ -38,7 +38,7 @@ const PERIOD_WORDS = [
   ['yesterday', ['yesterday', 'kal', 'कल', 'ನಿನ್ನೆ', 'ninne']],
   ['lastWeek', ['last week', 'pichhle hafte', 'pichle hafte', 'पिछले हफ्ते', 'ಕಳೆದ ವಾರ', 'kaleda vara']],
   ['lastMonth', ['last month', 'pichhle mahine', 'पिछले महीने', 'ಕಳೆದ ತಿಂಗಳು', 'kaleda tingalu']],
-  ['today', ['today', 'aaj', 'आज', 'ಇವತ್ತು', 'ivattu']],
+  ['today', ['today', 'aaj', 'आज', 'ಇವತ್ತು', 'ಇಂದು', 'ivattu']],
   ['thisMonth', ['this month', 'is mahine', 'इस महीने', 'ಈ ತಿಂಗಳು', 'ee tingalu']],
   ['thisWeek', ['this week', 'is hafte', 'इस हफ्ते', 'ಈ ವಾರ', 'ee vara']],
   ['last30', ['last 30 days', 'pichhle 30 din', '30 din', '30 ದಿನ', 'ಮೂವತ್ತು ದಿನ']]
@@ -103,6 +103,14 @@ export function detectAnalyticsQuestion(text, { customers = [] } = {}) {
   if (has(t, ['history', 'hisab dikhao', 'hisaab dikhao', 'purani entries', 'पिछली एंट्री', 'ಇತಿಹಾಸ', 'ಹಿಂದಿನ ನಮೂದು'])) {
     const res = resolveCustomer(raw, customers);
     if (res?.best?.customer?.id) return { id: 'customerHistory', period: 'all', customerId: res.best.customer.id };
+  }
+
+  // Day/period totals with per-customer details: "aaj ka total hisaab", "today's total".
+  // Explicit period + total/hisaab wording, unless they asked for a balance/outstanding.
+  const periodTotalsWords = ['total', 'hisaab', 'hisab', 'hissab', 'summary', 'कुल', 'हिसाब', 'हिस्साब', 'ಹಿಸಾಬ್', 'ಒಟ್ಟು', 'ಲೆಕ್ಕ'];
+  const balanceWords = ['baaki', 'baki', 'outstanding', 'due', 'pending', 'बाकी', 'ಬಾಕಿ'];
+  if (period !== 'all' && has(t, periodTotalsWords) && !has(t, balanceWords)) {
+    return { id: 'periodTotals', period };
   }
 
   // Confidently analytics-shaped but not computable — checked before the
@@ -238,6 +246,31 @@ export function answerAnalyticsQuestion(question, { events = [], customers = [],
         ...base, totalDue, totalAdvances, debtors,
         given: sumInWindow('credit'), collected: sumInWindow('payment'),
         rows: []
+      };
+    }
+
+    case 'periodTotals': {
+      const money = effective.filter((e) => inWindow(e.ts, window) && (e.kind === 'credit' || e.kind === 'payment'));
+      const byCustomer = new Map();
+      let creditCount = 0;
+      let paymentCount = 0;
+      for (const e of money) {
+        const amount = Math.abs(e.signed);
+        const id = e.customerId || '';
+        if (!byCustomer.has(id)) byCustomer.set(id, { customerId: id, name: nameOf(id), credit: 0, payment: 0, count: 0 });
+        const row = byCustomer.get(id);
+        if (e.kind === 'credit') { row.credit += amount; creditCount += 1; }
+        else { row.payment += amount; paymentCount += 1; }
+        row.count += 1;
+      }
+      const rows = [...byCustomer.values()]
+        .map((r) => ({ ...r, net: r.credit - r.payment }))
+        .sort((a, b) => (b.credit + b.payment) - (a.credit + a.payment) || b.net - a.net);
+      const credit = rows.reduce((s, r) => s + r.credit, 0);
+      const payment = rows.reduce((s, r) => s + r.payment, 0);
+      return {
+        ...base, credit, payment, total: credit + payment, net: credit - payment,
+        creditCount, paymentCount, count: creditCount + paymentCount, rows
       };
     }
 

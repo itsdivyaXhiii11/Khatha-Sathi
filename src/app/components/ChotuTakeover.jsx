@@ -5,6 +5,8 @@ import { t } from '../lib/i18n.js';
 import { feedback } from '../lib/feedback.js';
 import { rupees } from '../lib/format.js';
 import { createRecognizer, speechRecognitionSupport, speakText, stopSpeaking } from '../lib/speech.js';
+import { detectAnalyticsQuestion, answerAnalyticsQuestion } from '../lib/analyticsQa.js';
+import { analyticsSentence } from './AnalyticsAnswer.jsx';
 import {
   chotuAckCommit, chotuChat, chotuTranscribe, chotuVerifyVoice, ledgerSnapshot, publishVoiceActive
 } from '../lib/chotu.js';
@@ -167,7 +169,7 @@ export default function ChotuTakeover({ onUseAppVoice }) {
     }
   }, [addCustomer, append, customers, lang, matchCustomer, sendReceipt, undo]);
 
-  const finishWithReply = useCallback(async (text, { entries = null, session = sessionId } = {}) => {
+  const finishWithReply = useCallback(async (text, { entries = null, session = sessionId, holdMs = 1800 } = {}) => {
     setReply(text);
     if (entries?.length) {
       // Service already confirmed via voice ("awaiting_local_commit") is handled by caller.
@@ -178,7 +180,7 @@ export default function ChotuTakeover({ onUseAppVoice }) {
     setStateName('speaking');
     await speakText(text, lang).catch(() => {});
     setStateName('done');
-    closeTimerRef.current = setTimeout(() => close(), 1800);
+    closeTimerRef.current = setTimeout(() => close(), holdMs);
   }, [close, lang, sessionId]);
 
   const handleCommand = useCallback(async (rawText) => {
@@ -196,6 +198,15 @@ export default function ChotuTakeover({ onUseAppVoice }) {
     setTranscript(text);
     setStateName('thinking');
     try {
+      // Deterministic analytics first: never let a total/hisaab question fall through
+      // to the LLM and get misread as a customer balance entry.
+      const analyticsQ = detectAnalyticsQuestion(text, { customers });
+      if (analyticsQ) {
+        const answer = analyticsSentence(lang, answerAnalyticsQuestion(analyticsQ, { events, customers, now: Date.now() }));
+        await finishWithReply(answer, { holdMs: 15000 });
+        notify(t(lang, 'analytics.title'), 'ok');
+        return;
+      }
       const payload = await chotuChat(settingsRef.current, {
         sessionId,
         message: text,

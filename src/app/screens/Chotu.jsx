@@ -238,6 +238,17 @@ export default function Chotu({ lang }) {
     setBusy(true);
     push('user', message);
     try {
+      // Deterministic analytics first so total/hisaab questions are never sent to
+      // the LLM as a customer-balance lookup.
+      const localQ = detectAnalyticsQuestion(message, { customers });
+      if (localQ) {
+        const localResult = answerAnalyticsQuestion(localQ, { events, customers, now: Date.now() });
+        const sentence = analyticsSentence(lang, localResult);
+        push('assistant', sentence);
+        speakReply(sentence);
+        setHealth({ state: health.data ? 'ok' : health.state, data: health.data });
+        return;
+      }
       const payload = await chotuChat(settings, {
         sessionId,
         message,

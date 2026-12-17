@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Clock, MessageCircle, PhoneCall, PhoneOutgoing, X } from 'lucide-react';
+import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
 import { rupees } from '../lib/format.js';
 import { feedback } from '../lib/feedback.js';
@@ -14,7 +15,11 @@ import Avatar from './Avatar.jsx';
  * WhatsApp deep link as the real-world fallback — no telephony is faked.
  */
 export default function ReminderCall({ reminder, lang, mode = 'incoming', onDone, onSnooze, onClose }) {
+  const { settings, sendWhatsAppMessage, notify } = useApp();
   const spokenRef = useRef(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [fallbackHref, setFallbackHref] = useState('');
   const outbound = mode === 'outbound';
 
   useEffect(() => {
@@ -28,6 +33,47 @@ export default function ReminderCall({ reminder, lang, mode = 'incoming', onDone
   }, [reminder?.customerId, reminder?.kind]);
 
   if (!reminder) return null;
+
+  const handleWhatsApp = async () => {
+    if (sending) return;
+    const phoneDigits = String(reminder.phone || '').replace(/[^\d]/g, '');
+    if (phoneDigits.length < 10) {
+      feedback.error();
+      notify(t(lang, 'call.whatsappPhoneMissing'), 'error');
+      return;
+    }
+    const suppressed = (settings.stopSuppressedCustomerIds || []).includes(reminder.customerId)
+      || (settings.receiptOptOut || []).includes(reminder.customerId);
+    if (suppressed) {
+      feedback.error();
+      notify(t(lang, 'call.whatsappBlocked'), 'error');
+      return;
+    }
+    setSending(true);
+    setFallbackHref('');
+    const shop = String(settings.shopName || '').trim();
+    const body = `${shop ? `${shop} — ` : ''}${reminderSpeechText(reminder, lang, { forCustomer: true })}`;
+    const result = await sendWhatsAppMessage({
+      customerId: reminder.customerId,
+      body,
+      purpose: 'reminder',
+      channel: 'whatsapp'
+    });
+    setSending(false);
+    if (result.delivered) {
+      setSent(true);
+      feedback.success();
+      notify(t(lang, 'call.whatsappSent'), 'ok');
+      return;
+    }
+    // No WhatsApp Cloud API keys on the relay (or provider failure): fall back to
+    // opening WhatsApp with the customer's number and the reminder pre-filled.
+    feedback.tap();
+    notify(t(lang, result.skipped ? 'call.whatsappFallback' : 'call.whatsappFailed'), 'error');
+    const link = reminderWhatsAppLink(reminder, lang);
+    const opened = window.open(link, '_blank', 'noopener');
+    if (!opened) setFallbackHref(link);
+  };
 
   const dueLine = reminder.kind === 'promise-due'
     ? t(lang, 'call.dueToday', { amount: rupees(reminder.amount) })
@@ -78,15 +124,14 @@ export default function ReminderCall({ reminder, lang, mode = 'incoming', onDone
           >
             <Clock size={18} /> {t(lang, 'call.later')}
           </button>
-          <a
+          <button
+            type="button"
             className="btn btn--secondary btn--lg"
-            href={reminderWhatsAppLink(reminder, lang)}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => feedback.tap()}
+            onClick={handleWhatsApp}
+            disabled={sending}
           >
-            <MessageCircle size={18} /> {t(lang, 'call.whatsapp')}
-          </a>
+            <MessageCircle size={18} /> {sending ? t(lang, 'call.whatsappSending') : t(lang, 'call.whatsapp')}
+          </button>
           <button
             type="button"
             className="btn btn--primary btn--lg"
@@ -95,6 +140,12 @@ export default function ReminderCall({ reminder, lang, mode = 'incoming', onDone
             <Check size={18} /> {t(lang, 'call.done')}
           </button>
         </div>
+        {sent ? <p className="small muted reminder-call__status">{t(lang, 'call.whatsappSent')}</p> : null}
+        {fallbackHref ? (
+          <p className="small reminder-call__status">
+            <a href={fallbackHref} target="_blank" rel="noopener noreferrer">{t(lang, 'call.whatsapp')}</a>
+          </p>
+        ) : null}
       </div>
     </div>
   );

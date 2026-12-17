@@ -5,6 +5,8 @@ import { useRoute } from '../lib/router.js';
 import { t } from '../lib/i18n.js';
 import { feedback } from '../lib/feedback.js';
 import { rupees } from '../lib/format.js';
+import { detectAnalyticsQuestion, answerAnalyticsQuestion } from '../lib/analyticsQa.js';
+import { analyticsSentence } from './AnalyticsAnswer.jsx';
 import {
   chotuAckCommit,
   chotuChat,
@@ -173,6 +175,13 @@ export default function ChotuOrb({ onUseAppVoice }) {
     setBusy(true);
     push('user', message);
     try {
+      const localQ = detectAnalyticsQuestion(message, { customers });
+      if (localQ) {
+        const localResult = answerAnalyticsQuestion(localQ, { events, customers, now: Date.now() });
+        push('assistant', analyticsSentence(lang, localResult));
+        setHealthState('ok');
+        return;
+      }
       const payload = await chotuChat(settings, {
         sessionId,
         message,

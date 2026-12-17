@@ -3080,7 +3080,7 @@ html[lang="kn"] h1, html[lang="kn"] h2, html[lang="kn"] h3, html[lang="kn"] .num
   max-width: 520px;
   color: #fff;
 }
-.chotu-takeover__reply { margin: 0; max-width: 460px; color: var(--ink-invert-soft); line-height: 1.5; }
+.chotu-takeover__reply { margin: 0; max-width: 520px; max-height: 46vh; overflow-y: auto; color: var(--ink-invert-soft); line-height: 1.5; white-space: pre-line; text-align: left; }
 .chotu-takeover__confirm {
   background: var(--surface);
   color: var(--ink);
@@ -3130,3 +3130,17 @@ html[lang="kn"] h1, html[lang="kn"] h2, html[lang="kn"] h3, html[lang="kn"] .num
 .timeline-step.is-done { color:var(--green-700); border-color:var(--green-700); }
 .timeline-step.is-current { color:var(--saffron-700); border-color:var(--saffron-500); font-weight:700; }
 .timeline-step.is-failed { color:#fff; background:var(--red-700); border-color:var(--red-700); }
+
+
+/* Analytics answer card: totals + per-customer breakdown (periodTotals). */
+.analytics-card { display: grid; gap: var(--space-3); }
+.analytics-sentence { white-space: pre-line; margin: 0; }
+.analytics-table { width: 100%; border-collapse: collapse; }
+.analytics-table td,
+.analytics-table th { padding: 7px 8px; border-bottom: 1px solid var(--line, rgba(17, 24, 39, 0.08)); text-align: left; }
+.analytics-table td:not(:first-child),
+.analytics-table th:not(:first-child) { text-align: right; white-space: nowrap; }
+.analytics-table th { font-size: 0.78rem; font-weight: 600; color: var(--ink-soft, #6b7280); }
+.analytics-customers { overflow-x: auto; max-height: 320px; overflow-y: auto; border: 1px solid var(--line, rgba(17, 24, 39, 0.08)); border-radius: var(--radius-md, 10px); }
+.analytics-table--customers td,
+.analytics-table--customers th { padding: 7px 10px; }
