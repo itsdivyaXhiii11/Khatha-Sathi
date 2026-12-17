@@ -137,6 +137,33 @@ test('wake listener: a blocked first start can be re-armed by a later start()', 
   }
 });
 
+test('wake listener prefers on-device recognition and falls back when the pack is missing', async () => {
+  const instances = [];
+  class FakeRecognition {
+    constructor() { instances.push(this); this.processLocally = false; }
+    start() { this.started = true; }
+    stop() { this.onend?.(); }
+    abort() { this.onend?.(); }
+  }
+  const previousWindow = globalThis.window;
+  globalThis.window = { SpeechRecognition: FakeRecognition };
+  try {
+    const listener = createWakePhraseListener({ language: 'hi', onWake: () => {}, onError: () => {} });
+    assert.equal(listener.start(), true);
+    assert.equal(instances[0].processLocally, true);
+    // On-device language pack missing -> retry with the standard recognizer.
+    instances[0].onerror({ error: 'language-not-supported' });
+    instances[0].onend();
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(instances.length, 2);
+    assert.equal(instances[1].processLocally, false);
+    listener.stop();
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
 test('orb: Chotu lives on the same page — wake opens the panel, never navigates', async () => {
   const { readFileSync } = await import('node:fs');
   const wake = readFileSync(new URL('../src/app/components/ChotuWake.jsx', import.meta.url), 'utf8');

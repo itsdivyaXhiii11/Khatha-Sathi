@@ -365,20 +365,38 @@ export function AppProvider({ children }) {
     return { action: 'pull', ahead: cmp.ahead };
   }, [settings.syncUrl, settings.syncShopId, demo]);
 
-  // Auto-sync on launch / reconnect (guarded against loops via last attempt stamp).
+  // Auto-sync on launch / reconnect / focus (guarded against loops, but a failed
+  // offline attempt never blocks the retry when the network comes back).
   const lastAutoSyncRef = useRef(0);
+  const syncInFlightRef = useRef(false);
   useEffect(() => {
-    if (!ready || locked || demo || !settings.autoSync || !settings.syncUrl) return;
-    const attempt = () => {
+    if (!ready || locked || demo || !settings.autoSync || !settings.syncUrl) return undefined;
+    const attempt = (force = false) => {
+      if (syncInFlightRef.current) return;
       const now = Date.now();
-      if (now - lastAutoSyncRef.current < 60_000) return;
+      if (!force && now - lastAutoSyncRef.current < 60_000) return;
       lastAutoSyncRef.current = now;
-      syncBackend().catch(() => { /* silent: local app keeps working offline */ });
+      syncInFlightRef.current = true;
+      syncBackend()
+        .catch(() => { lastAutoSyncRef.current = 0; /* local data stays safe; retry later */ })
+        .finally(() => { syncInFlightRef.current = false; });
     };
-    attempt();
-    const onOnline = () => attempt();
+    attempt(true);
+    const onOnline = () => attempt(true);
+    const onFocus = () => attempt();
+    const onVisible = () => { if (document.visibilityState === 'visible') attempt(); };
     window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(() => {
+      if (typeof navigator === 'undefined' || navigator.onLine) attempt();
+    }, 60_000);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+    };
   }, [ready, locked, demo, settings.autoSync, settings.syncUrl, syncBackend]);
 
   /** Drain the queued-receipt backlog through the relay (never throws). */

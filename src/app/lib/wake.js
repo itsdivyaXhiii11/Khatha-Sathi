@@ -30,6 +30,10 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
   let fired = false;
   let blocked = false;
   let restartTimer = null;
+  // Prefer the browser's on-device recognizer when available (modern Chrome):
+  // wake works without sending audio to the cloud and can work offline once the
+  // language pack is installed. If unavailable, fall back to the normal engine.
+  let preferLocal = true;
 
   const start = () => {
     if (!supported) return false;
@@ -62,6 +66,9 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
     recognizer.continuous = true;
     recognizer.interimResults = true;
     recognizer.maxAlternatives = 1;
+    if (preferLocal && 'processLocally' in recognizer) {
+      try { recognizer.processLocally = true; } catch { /* older browser */ }
+    }
 
     recognizer.onstart = () => onStatus?.('listening');
     recognizer.onresult = (event) => {
@@ -79,7 +86,12 @@ export function createWakePhraseListener({ language = 'hi', onWake, onStatus, on
     };
     recognizer.onerror = (event) => {
       const error = event?.error || 'unknown';
-      if (error === 'not-allowed' || error === 'service-not-allowed') {
+      if (preferLocal && ['language-not-supported', 'network', 'service-not-allowed'].includes(error)) {
+        // On-device pack missing/unavailable: retry on the standard recognizer.
+        preferLocal = false;
+        return;
+      }
+      if (error === 'not-allowed') {
         blocked = true;
         onStatus?.('blocked');
         onError?.(error);

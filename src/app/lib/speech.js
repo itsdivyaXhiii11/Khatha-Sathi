@@ -46,6 +46,11 @@ function createBrowserRecognizer({ lang = 'hi', onInterim, onFinal, onEnd, onErr
   rec.interimResults = true;
   rec.continuous = false;
   rec.maxAlternatives = 1;
+  // Use on-device recognition when the browser supports it (offline-friendly);
+  // browsers without the property simply ignore it.
+  if ('processLocally' in rec) {
+    try { rec.processLocally = true; } catch { /* ignore */ }
+  }
 
   rec.onresult = (event) => {
     let interim = '';
