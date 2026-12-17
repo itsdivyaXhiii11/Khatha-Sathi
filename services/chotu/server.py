@@ -441,6 +441,7 @@ def health():
             "voice_profile": OWNER_PROFILE.is_file(),
             "wake_word": _wake_detector.status()["configured"],
             "paytm_mcp": True,
+            "paytm_mock": paytm.mock,
         },
         "paytm": paytm.status(),
         "privacy": "local companion only; no ledger is persisted by this service",
@@ -478,7 +479,11 @@ def paytm_callback(code: str | None = None, state: str | None = None, error: str
         return HTMLResponse(_callback_page(False, str(exc)), status_code=400)
     except Exception as exc:
         return HTMLResponse(_callback_page(False, f"Could not finish connecting Paytm ({type(exc).__name__})."), status_code=502)
-    return HTMLResponse(_callback_page(True, "Paytm is connected. Chotu is now active — you can close this tab and return to Khatha-Sathi."))
+    if paytm.mock:
+        message = "Paytm demo is active — this is fake data, no real account, PAN or money. You can close this tab and return to Khatha-Sathi."
+    else:
+        message = "Paytm is connected. Chotu is now active — you can close this tab and return to Khatha-Sathi."
+    return HTMLResponse(_callback_page(True, message))
 
 
 def _callback_page(ok: bool, message: str) -> str:

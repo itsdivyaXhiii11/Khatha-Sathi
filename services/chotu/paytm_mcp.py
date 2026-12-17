@@ -38,6 +38,112 @@ HTTP_TIMEOUT = 20
 STATE_TTL_SECONDS = 600
 REFRESH_MARGIN_SECONDS = 120
 
+# Local demo mode: explicit opt-in via PAYTM_MCP_MOCK=1. It never contacts Paytm
+# and returns clearly fake, deterministic data so the app can be shown without a
+# merchant account, PAN or KYC.
+MOCK_ACCOUNT = "Demo Shop (mock)"
+MOCK_SERVER_URL = "mock://paytm-demo"
+MOCK_LINK_BASE = "https://paytm.example/demo"
+MOCK_TOOLS = [
+    {
+        "name": "create_payment_link",
+        "description": "Demo (mock): create a fake Paytm payment link. No real money moves.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "object",
+                    "properties": {
+                        "amount": {"type": "number"},
+                        "customerName": {"type": "string"},
+                        "orderId": {"type": "string"},
+                        "purpose": {"type": "string"},
+                    },
+                },
+            },
+        },
+    },
+    {
+        "name": "fetch_order_status",
+        "description": "Demo (mock): show a fake Paytm order status.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "orderId": {"type": "string"},
+                "body": {"type": "object", "properties": {"orderId": {"type": "string"}}},
+            },
+        },
+    },
+    {
+        "name": "fetch_all_orders",
+        "description": "Demo (mock): list fake Paytm orders for a date range.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "startDate": {"type": "string"},
+                "endDate": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "fetch_payment_links",
+        "description": "Demo (mock): list fake Paytm payment links.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "startDate": {"type": "string"},
+                "endDate": {"type": "string"},
+                "orderId": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "fetch_refund_list",
+        "description": "Demo (mock): list fake Paytm refunds.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "startDate": {"type": "string"},
+                "endDate": {"type": "string"},
+                "orderId": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "fetch_settlements_by_date",
+        "description": "Demo (mock): show fake Paytm settlement totals for a date range.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "startDate": {"type": "string"},
+                "endDate": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "fetch_settlement_orders",
+        "description": "Demo (mock): list fake Paytm orders in a settlement.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "startDate": {"type": "string"},
+                "endDate": {"type": "string"},
+                "orderId": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "validate_vpa",
+        "description": "Demo (mock): validate a fake UPI VPA.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "vpa": {"type": "string"},
+            },
+        },
+    },
+]
+
 
 def _now() -> float:
     return time.time()
@@ -105,27 +211,30 @@ class PaytmMCPError(RuntimeError):
 
 
 class PaytmMCP:
-    def __init__(self, token_file=None, server_url: str | None = None, callback_url: str | None = None):
+    def __init__(self, token_file=None, server_url: str | None = None, callback_url: str | None = None, mock: bool | None = None):
         self.token_file = token_file or PAYTM_MCP_FILE
         self.server_url = _trim(os.getenv("PAYTM_MCP_URL"), DEFAULT_SERVER_URL).rstrip("/")
         self.callback_url = _trim(os.getenv("PAYTM_MCP_CALLBACK_URL"), DEFAULT_CALLBACK_URL)
         self.scopes = _trim(os.getenv("PAYTM_MCP_SCOPES"), DEFAULT_SCOPES)
         self.auto_connect = _env_bool("PAYTM_MCP_AUTO_CONNECT", True)
         self.keepalive_seconds = max(60, _env_int("PAYTM_MCP_KEEPALIVE_SECONDS", 300))
+        self.mock = _env_bool("PAYTM_MCP_MOCK", False) if mock is None else bool(mock)
 
         self._lock = threading.RLock()
-        self._store: dict[str, Any] = self._load_store()
+        # Demo mode never reads or writes the real token store.
+        self._store: dict[str, Any] = {} if self.mock else self._load_store()
         self._pending_states: dict[str, dict] = {}
         self._session_id: str | None = None
         self._protocol_version = MCP_PROTOCOL_VERSION
         self._tools: list[dict] = []
         self._active = False
+        self._mock_active = self.mock
         self._last_ok_at: float | None = None
         self._last_error: str | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
-        if self._store.get("access_token"):
+        if not self.mock and self._store.get("access_token"):
             self._active = False  # verified by connect() / the keepalive thread
 
     # ---------------------------------------------------------------- storage
@@ -234,6 +343,19 @@ class PaytmMCP:
     def authorize_url(self) -> dict:
         """Prepare the OAuth authorization URL. The merchant still logs in on Paytm."""
         with self._lock:
+            if self.mock:
+                self._mock_active = True
+                self._last_ok_at = _now()
+                self._last_error = None
+                return {
+                    "ok": True,
+                    "mock": True,
+                    "active": True,
+                    "connected": True,
+                    "account": MOCK_ACCOUNT,
+                    "tools": len(MOCK_TOOLS),
+                    "expires_in": 0,
+                }
             metadata = self._discover()
             client = self._register_client(metadata)
             verifier, challenge = _pkce_pair()
@@ -267,6 +389,9 @@ class PaytmMCP:
 
     def complete_authorization(self, code: str, state: str) -> dict:
         with self._lock:
+            if self.mock:
+                self._mock_active = True
+                return {"ok": True, "mock": True, "account": MOCK_ACCOUNT}
             pending = self._pending_states.pop(str(state or ""), None)
             if not pending:
                 raise PaytmMCPError("This Paytm login link expired. Please start again.")
@@ -313,6 +438,8 @@ class PaytmMCP:
     def refresh(self) -> bool:
         """Refresh the access token when possible. Returns True when a usable token remains."""
         with self._lock:
+            if self.mock:
+                return bool(self._mock_active)
             tokens = self._tokens()
             refresh_token = tokens.get("refresh_token")
             if not refresh_token:
@@ -339,6 +466,11 @@ class PaytmMCP:
 
     def disconnect(self) -> dict:
         with self._lock:
+            if self.mock:
+                self._mock_active = False
+                self._last_ok_at = None
+                self._last_error = None
+                return {"ok": True, "mock": True}
             self._store.pop("tokens", None)
             self._save_store()
             self._session_id = None
@@ -349,6 +481,8 @@ class PaytmMCP:
             return {"ok": True}
 
     def account_name(self) -> str | None:
+        if self.mock:
+            return MOCK_ACCOUNT if self._mock_active else None
         claims = _jwt_claims(self._tokens().get("id_token"))
         return _trim(claims.get("name") or claims.get("email") or claims.get("sub")) or None
 
@@ -446,6 +580,11 @@ class PaytmMCP:
     def connect(self) -> dict:
         """(Re)initialize the MCP session and refresh the tool list."""
         with self._lock:
+            if self.mock:
+                self._mock_active = True
+                self._last_ok_at = _now()
+                self._last_error = None
+                return {"ok": True, "mock": True, "tools": len(MOCK_TOOLS), "account": MOCK_ACCOUNT}
             if not self._tokens().get("access_token"):
                 raise PaytmMCPError(
                     "Paytm is not connected yet. Open Settings → Chotu → Paytm and tap Connect.",
@@ -463,12 +602,26 @@ class PaytmMCP:
 
     def ensure_connected(self) -> dict:
         with self._lock:
+            if self.mock:
+                if not self._mock_active:
+                    raise PaytmMCPError(
+                        "Paytm demo is switched off. Open Settings → Chotu → Paytm and turn on the demo.",
+                        needs_login=True,
+                    )
+                return {"ok": True, "mock": True}
             if self._active:
                 return {"ok": True}
             return self.connect()
 
     def tools(self, *, force: bool = False) -> list[dict]:
         with self._lock:
+            if self.mock:
+                if not self._mock_active:
+                    raise PaytmMCPError(
+                        "Paytm demo is switched off. Open Settings → Chotu → Paytm and turn on the demo.",
+                        needs_login=True,
+                    )
+                return [self._public_tool(t) for t in MOCK_TOOLS]
             if force or not self._tools:
                 self.ensure_connected()
                 self._fetch_tools_locked()
@@ -476,6 +629,18 @@ class PaytmMCP:
 
     def call_tool(self, name: str, arguments: dict | None = None) -> dict:
         with self._lock:
+            if self.mock:
+                if not self._mock_active:
+                    raise PaytmMCPError(
+                        "Paytm demo is switched off. Open Settings → Chotu → Paytm and turn on the demo.",
+                        needs_login=True,
+                    )
+                known = {t.get("name") for t in MOCK_TOOLS}
+                if name not in known:
+                    raise PaytmMCPError(f"Unknown Paytm tool: {name}")
+                self._last_ok_at = _now()
+                self._last_error = None
+                return self._mock_call(name, arguments if isinstance(arguments, dict) else {})
             self.ensure_connected()
             if not self._tools:
                 self._fetch_tools_locked()
@@ -487,9 +652,102 @@ class PaytmMCP:
             self._last_error = None
             return _tool_result(result)
 
+    @staticmethod
+    def _mock_call(name: str, arguments: dict) -> dict:
+        """Deterministic fake tool output. Every response says demo/mock and uses paytm.example."""
+        def pick(*keys: str) -> Any:
+            body = arguments.get("body") if isinstance(arguments.get("body"), dict) else {}
+            for source in (body, arguments):
+                for key in keys:
+                    value = source.get(key)
+                    if value not in (None, ""):
+                        return value
+            return None
+
+        today = date.today()
+        start = str(pick("startDate", "start_date", "fromDate", "from") or (today - timedelta(days=7)).isoformat())
+        end = str(pick("endDate", "end_date", "toDate", "to") or today.isoformat())
+        order_id = str(pick("orderId", "order_id", "txnId", "transactionId") or f"ORD-DEMO-{today:%Y%m%d}-1001")
+        customer = str(pick("customerName", "customer_name", "name") or "Demo Customer")[:80]
+        raw_amount = pick("amount", "orderAmount", "txnAmount")
+        try:
+            amount = f"{float(raw_amount):g}" if raw_amount not in (None, "") else "500"
+        except (TypeError, ValueError):
+            amount = str(raw_amount)
+
+        links: list[str] = []
+        if name == "create_payment_link":
+            link = f"{MOCK_LINK_BASE}/PL-DEMO-1001"
+            links = [link]
+            text = (
+                f"Demo Paytm payment link created for {customer} — ₹{amount}. "
+                f"Link: {link} (mock only, no real money)."
+            )
+        elif name == "fetch_order_status":
+            text = f"Demo order {order_id}: PAID ₹{amount} via UPI. (mock data, no real payment)"
+        elif name == "fetch_all_orders":
+            text = (
+                f"Demo orders ({start} to {end}): 3 orders — "
+                "ORD-DEMO-1001 PAID ₹500 (Ramesh), ORD-DEMO-1002 PENDING ₹800 (Priya), "
+                "ORD-DEMO-1003 PAID ₹1,000 (Demo Customer). (mock)"
+            )
+        elif name == "fetch_payment_links":
+            links = [f"{MOCK_LINK_BASE}/PL-DEMO-1001", f"{MOCK_LINK_BASE}/PL-DEMO-1002"]
+            text = (
+                f"Demo payment links ({start} to {end}): PL-DEMO-1001 ₹500 for Ramesh — {links[0]}; "
+                f"PL-DEMO-1002 ₹800 for Priya — {links[1]}. (mock)"
+            )
+        elif name == "fetch_refund_list":
+            text = f"Demo refunds ({start} to {end}): 1 refund of ₹200 for order {order_id} — COMPLETED. (mock)"
+        elif name == "fetch_settlements_by_date":
+            text = f"Demo settlements ({start} to {end}): ₹4,500 settled across 3 transactions. (mock)"
+        elif name == "fetch_settlement_orders":
+            text = (
+                f"Demo settlement orders ({start} to {end}): "
+                "ORD-DEMO-1001 ₹500, ORD-DEMO-1003 ₹1,000 — total ₹1,500. (mock)"
+            )
+        elif name == "validate_vpa":
+            vpa = str(pick("vpa", "vpaId", "payeeVpa") or "demo@paytm")[:80]
+            text = f"Demo VPA {vpa} is valid. (mock)"
+        else:
+            text = f"Demo Paytm tool {name} completed. (mock)"
+        return {
+            "ok": True,
+            "isError": False,
+            "text": text[:4000],
+            "links": links,
+            "raw": {
+                "mock": True,
+                "tool": name,
+                "arguments": arguments,
+                "note": "Fake demo response — no real Paytm account, PAN or money.",
+            },
+        }
+
     # ---------------------------------------------------------------- status
     def status(self) -> dict:
         with self._lock:
+            if self.mock:
+                active = bool(self._mock_active)
+                return {
+                    "configured": True,
+                    "mock": True,
+                    "registered": True,
+                    "connected": active,
+                    "active": active,
+                    "needs_login": not active,
+                    "login_expired": False,
+                    "account": MOCK_ACCOUNT if active else None,
+                    "tool_count": len(MOCK_TOOLS) if active else 0,
+                    "tools": [t["name"] for t in MOCK_TOOLS] if active else [],
+                    "expires_at": None,
+                    "last_ok_at": self._last_ok_at,
+                    "last_error": self._last_error,
+                    "server": MOCK_SERVER_URL,
+                    "callback_url": self.callback_url,
+                    "keepalive_seconds": self.keepalive_seconds,
+                    "demo_note": "Fake Paytm mock data for demo only — no real account, PAN or money.",
+                }
             tokens = self._tokens()
             self._store["client"] = self._store.get("client") or {}
             registered = bool((self._store.get("client") or {}).get("client_id"))
@@ -500,6 +758,7 @@ class PaytmMCP:
                 self._active = False
             return {
                 "configured": True,
+                "mock": False,
                 "registered": registered,
                 "connected": has_token,
                 "active": bool(self._active and has_token),
@@ -528,6 +787,8 @@ class PaytmMCP:
     def start(self) -> None:
         """Start the background connection keeper (idempotent)."""
         with self._lock:
+            if self.mock:
+                return
             if self._thread and self._thread.is_alive():
                 return
             self._stop.clear()
@@ -535,6 +796,8 @@ class PaytmMCP:
             self._thread.start()
 
     def stop(self) -> None:
+        if self.mock:
+            return
         self._stop.set()
 
     def _keepalive_loop(self) -> None:

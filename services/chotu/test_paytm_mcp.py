@@ -6,17 +6,23 @@ through pure helpers and the engine through fake callbacks.
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import engine as engine_module  # noqa: E402
 import main as main_module  # noqa: E402
 from paytm_mcp import (  # noqa: E402
+    MOCK_ACCOUNT,
+    MOCK_TOOLS,
     PaytmMCP,
+    PaytmMCPError,
     _parse_sse,
     _tool_result,
     build_tool_arguments,
@@ -89,12 +95,114 @@ class HelperTests(unittest.TestCase):
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
-            client = PaytmMCP(token_file=Path(tmp) / "paytm.json")
+            client = PaytmMCP(token_file=Path(tmp) / "paytm.json", mock=False)
             status = client.status()
             self.assertTrue(status["configured"])
             self.assertFalse(status["active"])
             self.assertTrue(status["needs_login"])
             self.assertFalse(status["registered"])
+
+
+class MockPaytmTests(unittest.TestCase):
+    def test_env_flag_enables_mock_without_touching_real_store(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            token_file = Path(tmp) / "paytm.json"
+            with patch.dict(os.environ, {"PAYTM_MCP_MOCK": "1"}):
+                client = PaytmMCP(token_file=token_file)
+            self.assertTrue(client.mock)
+            status = client.status()
+            self.assertTrue(status["mock"])
+            self.assertTrue(status["active"])
+            self.assertTrue(status["connected"])
+            self.assertFalse(status["needs_login"])
+            self.assertEqual(status["account"], MOCK_ACCOUNT)
+            self.assertEqual(status["tool_count"], len(MOCK_TOOLS))
+            self.assertEqual(status["server"], "mock://paytm-demo")
+            self.assertIn("mock", status["demo_note"].lower())
+            # Demo mode must never create or modify the real token store.
+            self.assertFalse(token_file.exists())
+            tools = client.tools()
+            self.assertEqual(len(tools), len(MOCK_TOOLS))
+            result = client.call_tool("create_payment_link", {"body": {"amount": 500, "customerName": "Ramesh"}})
+            self.assertTrue(result["ok"])
+            self.assertIn("Ramesh", result["text"])
+            self.assertIn("500", result["text"])
+            self.assertIn("mock", result["text"].lower())
+            self.assertTrue(result["links"][0].startswith("https://paytm.example/demo/"))
+
+    def test_mock_tools_cover_chotu_actions_and_stay_labelled(self):
+        client = PaytmMCP(token_file=Path("/tmp/unused-mock-paytm.json"), mock=True)
+        names = {tool["name"] for tool in client.tools()}
+        for expected in (
+            "create_payment_link",
+            "fetch_order_status",
+            "fetch_refund_list",
+            "fetch_settlement_orders",
+        ):
+            self.assertIn(expected, names)
+        order = client.call_tool("fetch_order_status", {"orderId": "ORD20260318002"})
+        self.assertIn("ORD20260318002", order["text"])
+        self.assertIn("mock", order["text"].lower())
+        refunds = client.call_tool("fetch_refund_list", {})
+        self.assertIn("refund", refunds["text"].lower())
+        self.assertIn("mock", refunds["text"].lower())
+        settlements = client.call_tool("fetch_settlement_orders", {})
+        self.assertIn("settlement", settlements["text"].lower())
+        self.assertIn("mock", settlements["text"].lower())
+        with self.assertRaises(PaytmMCPError):
+            client.call_tool("not_a_real_tool", {})
+
+    def test_mock_disconnect_and_reconnect(self):
+        client = PaytmMCP(token_file=Path("/tmp/unused-mock-paytm.json"), mock=True)
+        self.assertEqual(client.disconnect(), {"ok": True, "mock": True})
+        status = client.status()
+        self.assertTrue(status["mock"])
+        self.assertFalse(status["active"])
+        self.assertTrue(status["needs_login"])
+        self.assertEqual(status["tool_count"], 0)
+        with self.assertRaises(PaytmMCPError) as caught:
+            client.tools()
+        self.assertTrue(caught.exception.needs_login)
+        auth = client.authorize_url()
+        self.assertTrue(auth["mock"])
+        self.assertTrue(auth["active"])
+        self.assertNotIn("auth_url", auth)
+        self.assertTrue(client.status()["active"])
+        self.assertEqual(len(client.tools()), len(MOCK_TOOLS))
+        self.assertEqual(client.connect()["mock"], True)
+
+    def test_mock_engine_payment_link_flow(self):
+        parsed = main_module.ParsedCommand(
+            intent="paytm", paytm_action="create_payment_link", amount=500, customer_name="Ramesh", reply="ok"
+        )
+        original_ai = engine_module.ChotuAI
+        original_store = engine_module.CustomerStore
+
+        class FakeStore:
+            def search(self, _name):
+                return []
+
+        engine_module.ChotuAI = lambda: FakeAI(parsed)  # type: ignore[assignment]
+        engine_module.CustomerStore = FakeStore  # type: ignore[assignment]
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                client = PaytmMCP(token_file=Path(tmp) / "paytm.json", mock=True)
+                eng = engine_module.ChotuEngine(
+                    language="English",
+                    paytm_status=client.status,
+                    paytm_tools=client.tools,
+                    paytm_call=client.call_tool,
+                )
+                eng.is_awake = True
+                first = eng.handle("Ramesh ke liye 500 ka payment link")
+                self.assertEqual(first["status"], "paytm_awaiting_confirmation")
+                second = eng.handle("yes")
+                self.assertEqual(second["status"], "paytm_completed")
+                self.assertIn("https://paytm.example/demo/", second["speak_text"])
+                self.assertIn("mock", second["speak_text"].lower())
+        finally:
+            engine_module.ChotuAI = original_ai
+            engine_module.CustomerStore = original_store
 
 
 class FakeAI:
