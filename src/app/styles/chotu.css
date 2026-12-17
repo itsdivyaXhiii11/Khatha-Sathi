@@ -356,3 +356,205 @@
 }
 .setting-row__text strong { line-height: 1.3; }
 .setting-row__text .small { line-height: 1.35; }
+
+/* ---- Paytm MCP card polish ---------------------------------------------- */
+
+.paytm-card {
+  position: relative;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.paytm-card::after {
+  content: "";
+  position: absolute;
+  width: 138px;
+  height: 138px;
+  right: -48px;
+  top: -60px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 186, 242, 0.2) 0%, transparent 68%);
+  pointer-events: none;
+}
+
+.paytm-card__head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.paytm-card__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.paytm-card__logo {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  color: #fff;
+  background: linear-gradient(145deg, #00BAF2 0%, #0072BC 100%);
+  box-shadow: 0 7px 16px rgba(0, 114, 188, 0.25);
+}
+
+.paytm-card__brand h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.2;
+  color: #002970;
+}
+
+.paytm-card__eyebrow {
+  display: block;
+  margin-top: 2px;
+  color: #5B7690;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.45px;
+  text-transform: uppercase;
+}
+
+.paytm-card__badge {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  border: 1px solid #F1CF7A;
+  border-radius: 999px;
+  background: #FFF6DE;
+  color: #8A5A00;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.paytm-card__status {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #D7E5F1;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.paytm-card__status.is-on {
+  border-color: #B9E3CB;
+  background: #F1FBF5;
+}
+
+.paytm-card__status.is-demo {
+  border-color: #F1D58E;
+  background: #FFFAED;
+}
+
+.paytm-card__status.is-off {
+  border-color: #E2E9F0;
+  background: #F7FAFC;
+}
+
+.paytm-card__dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #8AA0B5;
+  box-shadow: 0 0 0 4px rgba(138, 160, 181, 0.12);
+}
+
+.paytm-card__status.is-on .paytm-card__dot {
+  background: #1F8A4C;
+  box-shadow: 0 0 0 4px rgba(31, 138, 76, 0.13);
+}
+
+.paytm-card__status.is-demo .paytm-card__dot {
+  background: #D08A00;
+  box-shadow: 0 0 0 4px rgba(208, 138, 0, 0.14);
+}
+
+.paytm-card__status-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.paytm-card__status-text strong {
+  color: #17324A;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.paytm-card__status-text span {
+  color: #5B7690;
+  font-size: 11.5px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.paytm-card__count {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: #EAF6FF;
+  color: #00679F;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.paytm-card__actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.paytm-card__tools {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.paytm-tool-chip {
+  padding: 4px 8px;
+  border: 1px solid #D7E5F1;
+  border-radius: 999px;
+  background: #fff;
+  color: #46617B;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.paytm-card__note {
+  position: relative;
+  z-index: 1;
+  color: #6B7F92;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+@media (max-width: 480px) {
+  .paytm-card { padding: 14px; }
+  .paytm-card__logo { width: 36px; height: 36px; border-radius: 11px; }
+  .paytm-card__badge { padding: 4px 7px; font-size: 9px; }
+  .paytm-card__status { align-items: flex-start; flex-wrap: wrap; }
+  .paytm-card__count { margin-left: 19px; }
+  .paytm-card__actions .btn { flex: 1 1 auto; justify-content: center; }
+}

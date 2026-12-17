@@ -515,6 +515,21 @@ export default function Settings({ lang, onTestReminderCall }) {
     }
   };
 
+  const paytmStatusLabel = !paytmStatus
+    ? t(lang, 'settings.paytmChecking')
+    : paytmStatus.offline
+      ? t(lang, 'settings.paytmOffline')
+      : paytmStatus.mock
+        ? (paytmStatus.active ? t(lang, 'settings.paytmDemoActive') : t(lang, 'settings.paytmDemoOff'))
+        : paytmStatus.active
+          ? t(lang, 'settings.paytmActive')
+          : paytmStatus.connected
+            ? t(lang, 'settings.paytmInactive')
+            : t(lang, 'settings.paytmNeedsLogin');
+  const paytmStatusTone = paytmStatus?.active
+    ? (paytmStatus.mock ? 'is-demo' : 'is-on')
+    : 'is-off';
+
   const messages = getMessages();
   const consentLog = settings.consentLog || [];
 
@@ -637,31 +652,39 @@ export default function Settings({ lang, onTestReminderCall }) {
             <p className="tiny muted">{t(lang, 'settings.chotuPrivacy')}</p>
 
             <div className="paytm-card">
-              <h3><Wallet size={16} /> {t(lang, 'settings.paytmTitle')}{paytmStatus?.mock ? ` · ${t(lang, 'settings.paytmDemoBadge')}` : ''}</h3>
+              <div className="paytm-card__head">
+                <div className="paytm-card__brand">
+                  <span className="paytm-card__logo" aria-hidden="true"><Wallet size={19} /></span>
+                  <div>
+                    <h3>{t(lang, 'settings.paytmTitle')}</h3>
+                    <span className="paytm-card__eyebrow">{t(lang, 'settings.paytmEyebrow')}</span>
+                  </div>
+                </div>
+                {paytmStatus?.mock ? (
+                  <span className="paytm-card__badge">{t(lang, 'settings.paytmDemoPill')}</span>
+                ) : null}
+              </div>
+
               <p className="small muted">{t(lang, paytmStatus?.mock ? 'settings.paytmDemoHint' : 'settings.paytmHint')}</p>
-              <p className={`small ${paytmStatus?.active ? 'chotu-settings__ok' : 'chotu-settings__error'}`}>
-                {!paytmStatus
-                  ? t(lang, 'settings.paytmChecking')
-                  : paytmStatus.offline
-                    ? t(lang, 'settings.paytmOffline')
-                    : paytmStatus.mock
-                      ? (paytmStatus.active ? t(lang, 'settings.paytmDemoActive') : t(lang, 'settings.paytmDemoOff'))
-                      : paytmStatus.active
-                        ? t(lang, 'settings.paytmActive')
-                        : paytmStatus.connected
-                          ? t(lang, 'settings.paytmInactive')
-                          : t(lang, 'settings.paytmNeedsLogin')}
-              </p>
-              {paytmStatus?.active && paytmStatus.account ? (
-                <p className="small muted">{t(lang, 'settings.paytmAccount', { account: paytmStatus.account })}</p>
-              ) : null}
-              {paytmStatus?.active && paytmStatus.tool_count ? (
-                <p className="small muted">{t(lang, 'settings.paytmToolsCount', { count: paytmStatus.tool_count })}</p>
-              ) : null}
+
+              <div className={`paytm-card__status ${paytmStatusTone}`} aria-live="polite">
+                <span className="paytm-card__dot" aria-hidden="true" />
+                <div className="paytm-card__status-text">
+                  <strong>{paytmStatusLabel}</strong>
+                  {paytmStatus?.active && paytmStatus.account ? (
+                    <span>{t(lang, paytmStatus.mock ? 'settings.paytmDemoAccount' : 'settings.paytmAccount', { account: paytmStatus.account })}</span>
+                  ) : null}
+                </div>
+                {paytmStatus?.active && paytmStatus.tool_count ? (
+                  <span className="paytm-card__count">{t(lang, 'settings.paytmToolsShort', { count: paytmStatus.tool_count })}</span>
+                ) : null}
+              </div>
+
               {paytmStatus?.last_error && !paytmStatus.active ? (
-                <p className="tiny muted">{paytmStatus.last_error}</p>
+                <p className="tiny chotu-settings__error">{paytmStatus.last_error}</p>
               ) : null}
-              <div className="chotu-settings__row">
+
+              <div className="paytm-card__actions">
                 {!paytmStatus?.active ? (
                   <button type="button" className="btn btn--primary btn--sm" onClick={connectPaytm} disabled={paytmBusy || paytmStatus?.offline}>
                     <Wallet size={15} /> {paytmBusy
@@ -679,15 +702,19 @@ export default function Settings({ lang, onTestReminderCall }) {
                   </>
                 )}
               </div>
+
               {paytmStatus?.active && paytmTools.length ? (
-                <p className="tiny muted">
-                  {t(lang, 'settings.paytmToolsLabel')}: {paytmTools.map((tool) => tool.name).join(', ')}
-                </p>
+                <div className="paytm-card__tools" aria-label={t(lang, 'settings.paytmToolsLabel')}>
+                  {paytmTools.map((tool) => (
+                    <span key={tool.name} className="paytm-tool-chip">{String(tool.name || '').replace(/_/g, ' ')}</span>
+                  ))}
+                </div>
               ) : null}
+
               {paytmStatus?.mock ? (
-                <p className="tiny muted">{t(lang, 'settings.paytmDemoNote')}</p>
+                <p className="paytm-card__note">{t(lang, 'settings.paytmDemoNote')}</p>
               ) : (
-                <p className="tiny muted">{t(lang, 'settings.paytmCallbackNote', { url: paytmStatus?.callback_url || 'http://localhost:8790/api/paytm/callback' })}</p>
+                <p className="paytm-card__note">{t(lang, 'settings.paytmCallbackNote', { url: paytmStatus?.callback_url || 'http://localhost:8790/api/paytm/callback' })}</p>
               )}
             </div>
           </>
