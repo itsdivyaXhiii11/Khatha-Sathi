@@ -32,8 +32,8 @@ npm start          # http://localhost:3000
 ```
 
 No API key is required for the core app. Without a relay it uses browser Web Speech STT/TTS and
-the typed fallback. Try seeded demo data at `http://localhost:3000/?demo=1` (demo mode does not
-persist entries; the normal URL saves locally).
+the typed fallback. Try seeded demo data at `http://localhost:3000/?demo=1` — shop **Momo Corner**,
+PIN **1234** (demo mode does not persist entries; the normal URL saves locally).
 
 Public front page: `landing.html` (`/landing.html` in dev) — feature cards deep-link into the
 implemented app screens. The developer-only ledger inspector is at `/ledger.html`.

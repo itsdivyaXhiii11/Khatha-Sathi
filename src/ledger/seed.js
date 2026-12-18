@@ -90,13 +90,19 @@ export const DEMO_SUPPLIERS = SUPPLIERS.map(([name, short]) => ({
  * Distribution (approximate by design, exact in count):
  *   credits 190 · payments 80 · corrections 6 · undos 4 · writeoffs 3 · promises 9 · messages 8
  */
-export function buildSeed() {
-  const rand = rng(20261212);
+export function buildSeed(options = {}) {
+  const shop = { ...DEFAULT_SHOP, ...(options.shop || {}) };
+  const customers = options.customers || DEMO_CUSTOMERS;
+  const suppliers = options.suppliers || DEMO_SUPPLIERS;
+  const notes = options.notes || NOTES;
+  const amounts = options.amounts || AMOUNTS;
+  const writeoffReasons = options.writeoffReasons || WRITEOFF_REASONS;
+  const rand = rng(options.seed ?? 20261212);
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const ledger = createLedger({
-    shop: { ...DEFAULT_SHOP, createdAt: DEMO_NOW - 120 * DAY },
-    customers: DEMO_CUSTOMERS,
-    suppliers: DEMO_SUPPLIERS
+    shop: { ...shop, createdAt: DEMO_NOW - 120 * DAY },
+    customers,
+    suppliers
   });
 
   const plan = [
@@ -114,7 +120,7 @@ export function buildSeed() {
     [plan[i], plan[j]] = [plan[j], plan[i]];
   }
 
-  const balance = new Map(DEMO_CUSTOMERS.map((c) => [c.id, 0]));
+  const balance = new Map(customers.map((c) => [c.id, 0]));
   const credits = [];       // open-to-correction credit events
   const corrected = new Set();
   const start = DEMO_NOW - 100 * DAY;
@@ -127,20 +133,21 @@ export function buildSeed() {
     let type = plan[i];
     let emitted = false;
 
-    const funded = DEMO_CUSTOMERS.filter((c) => balance.get(c.id) > 0);
+    const funded = customers.filter((c) => balance.get(c.id) > 0);
     if ((type === 'payment' || type === 'writeoff') && funded.length === 0) type = 'credit';
 
     const customer = funded.length && (type === 'payment' || type === 'writeoff')
       ? pick(funded)
-      : pick(DEMO_CUSTOMERS);
+      : pick(customers);
 
     const emitCredit = (who) => {
-      const amount = pick(AMOUNTS);
+      const amount = pick(amounts);
+      const note = pick(notes);
       const ev = ledger.append('credit', {
         customerId: who.id,
         amount,
-        note: pick(NOTES),
-        items: pick(NOTES).split(', ').slice(0, 2),
+        note,
+        items: note.split(/[,+]/).map((s) => s.trim()).filter(Boolean).slice(0, 2),
         source: rand() < 0.75 ? 'voice' : 'typed',
         transcript: rand() < 0.3 ? `${who.name} ka ${amount} udhaar` : undefined
       }, { at: when });
@@ -172,7 +179,7 @@ export function buildSeed() {
       case 'writeoff': {
         const owed = balance.get(customer.id);
         const amount = Math.min(owed, pick([50, 100, 200, 300]));
-        ledger.append('writeoff', { customerId: customer.id, amount, reason: pick(WRITEOFF_REASONS) }, { at: when });
+        ledger.append('writeoff', { customerId: customer.id, amount, reason: pick(writeoffReasons) }, { at: when });
         balance.set(customer.id, owed - amount);
         emitted = true;
         break;
@@ -222,7 +229,7 @@ export function buildSeed() {
         ledger.append('message', {
           customerId: customer.id,
           channel: rand() < 0.8 ? 'whatsapp' : 'sms',
-          body: `Namaskara, ₹${owed} baaki hai. — Khatha-Sathi Store`,
+          body: `Namaskara, ₹${owed} baaki hai. — ${shop.name || DEFAULT_SHOP.name}`,
           status: rand() < 0.9 ? 'sent' : 'failed'
         }, { at: when });
         emitted = true;
@@ -234,14 +241,14 @@ export function buildSeed() {
     }
 
     // Correction/undo skipped for lack of a valid target: keep the event count exact.
-    if (!emitted) emitCredit(pick(DEMO_CUSTOMERS));
+    if (!emitted) emitCredit(pick(customers));
   }
 
   // Supplier book: 22 events across 8 suppliers over the same window.
   let sat = start + 2 * DAY;
   for (let i = 0; i < 22; i++) {
     sat += Math.floor(step * 2 * (0.5 + rand()));
-    const supplier = pick(DEMO_SUPPLIERS);
+    const supplier = pick(suppliers);
     const when = Math.min(sat, DEMO_NOW - 60_000);
     if (i % 3 === 2) {
       ledger.appendSupplier('payment', { supplierId: supplier.id, amount: pick([1000, 2000, 3000, 5000]), note: 'Bank transfer' }, { at: when });

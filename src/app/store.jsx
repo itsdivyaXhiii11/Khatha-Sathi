@@ -4,8 +4,8 @@ import { compareLogs, queuedReceipts } from './lib/sync.js';
 import { deliverReceipt } from './lib/receiptDelivery.js';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createLedger, DEFAULT_SHOP, STORAGE_KEY } from '../ledger/api.js';
-import { buildDemoLedger } from './lib/demoData.js';
-import { loadSettings, saveSettings, resetSettings, isPinSet, verifyPin, hashPin, shouldLockOnLaunch, DEFAULT_SETTINGS } from './lib/settings.js';
+import { buildDemoLedger, DEMO_PIN, DEMO_SHOP_NAME } from './lib/demoData.js';
+import { loadSettings, saveSettings, resetSettings, isPinSet, verifyPin, hashPin, DEFAULT_SETTINGS } from './lib/settings.js';
 import { mergeCustomerRows } from './lib/format.js';
 import { clearLedgerStorage, getLedgerMeta, loadLedgerSnapshot, saveLedgerSnapshot } from './lib/secureStore.js';
 import { storageErrorKey } from './lib/storage.js';
@@ -62,7 +62,7 @@ export function AppProvider({ children }) {
   const demo = useMemo(demoFromUrl, []);
   const [settings, setSettings] = useState(() =>
     demo
-      ? { ...DEFAULT_SETTINGS, onboarded: true, tutorialDone: true, language: 'hi', shopName: 'Khatha-Sathi Demo Store' }
+      ? { ...DEFAULT_SETTINGS, onboarded: true, tutorialDone: true, language: 'hi', shopName: DEMO_SHOP_NAME, pinHash: hashPin(DEMO_PIN) }
       : loadSettings()
   );
 
@@ -70,8 +70,8 @@ export function AppProvider({ children }) {
   const ledgerRef = useRef(null);
   const [ready, setReady] = useState(false);
   const [version, setVersion] = useState(0);
-  const [locked, setLocked] = useState(() => shouldLockOnLaunch(settings, { demo }));
-  const [needsPin, setNeedsPin] = useState(() => shouldLockOnLaunch(settings, { demo }));
+  const [locked, setLocked] = useState(() => isPinSet(settings));
+  const [needsPin, setNeedsPin] = useState(() => isPinSet(settings));
   const [storageWarning, setStorageWarning] = useState('');
   const [pendingWrites, setPendingWrites] = useState(0);
   const [lastSavedAt, setLastSavedAt] = useState(0);
@@ -113,8 +113,9 @@ export function AppProvider({ children }) {
         if (cancelled) return;
         ledgerRef.current = l;
         setLedger(l);
-        setLocked(false);
-        setNeedsPin(false);
+        // Demo data is mock and never persisted. The PIN screen is shown with 1234.
+        setLocked(true);
+        setNeedsPin(true);
         setReady(true);
         return;
       }
@@ -648,6 +649,12 @@ export function AppProvider({ children }) {
   const unlock = useCallback(async (pin) => {
     if (!verifyPin(pin, settings)) return false;
     pinRef.current = pin;
+    if (demo) {
+      // Demo data is in-memory mock data; never write it to IndexedDB.
+      setLocked(false);
+      setNeedsPin(true);
+      return true;
+    }
     try {
       if (!ledgerRef.current) {
         const loaded = await loadLedgerSnapshot({ pin });
@@ -668,7 +675,7 @@ export function AppProvider({ children }) {
       pinRef.current = null;
       return false;
     }
-  }, [settings]);
+  }, [settings, demo]);
 
   const setPinCode = useCallback(async (pin) => {
     const pinHash = hashPin(pin);
@@ -684,15 +691,20 @@ export function AppProvider({ children }) {
   const lockNow = useCallback(() => {
     if (isPinSet(settings)) {
       setLocked(true);
+      if (demo) return;
       // Drop in-memory ledger and PIN when locked so a wrong PIN cannot reveal readable data.
       pinRef.current = null;
       ledgerRef.current = null;
       setLedger(null);
       setVersion((v) => v + 1);
     }
-  }, [settings]);
+  }, [settings, demo]);
 
   const resetAll = useCallback(async () => {
+    if (demo) {
+      window.location.reload();
+      return;
+    }
     try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
     clearMetrics();
     clearAnchor();
@@ -700,7 +712,7 @@ export function AppProvider({ children }) {
     resetSettings();
     window.location.hash = '';
     window.location.reload();
-  }, []);
+  }, [demo]);
 
   const value = {
     demo,
