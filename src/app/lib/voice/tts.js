@@ -197,11 +197,13 @@ export async function warmPhrases(texts, lang = 'hi') {
   if (!gnaniConfigured()) return 0;
   const unique = [...new Set((texts || []).map((t) => String(t ?? '').trim()).filter(Boolean))];
   let ready = 0;
-  await Promise.all(unique.map(async (text) => {
-    if (getCachedPhrase(lang, text)?.url) { ready += 1; return; }
+  // One at a time: parallel warm requests can hit the provider's rate limit
+  // and the 429s then collide with the first real speech request.
+  for (const text of unique) {
+    if (getCachedPhrase(lang, text)?.url) { ready += 1; continue; }
     const entry = await synthesizeGnani(text, lang);
     if (entry?.url) ready += 1;
-  }));
+  }
   return ready;
 }
 

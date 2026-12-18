@@ -1172,6 +1172,7 @@ export default function App() {
       )),
       onError: (code) => {
         errored = true;
+        console.warn('[voice] recognizer error:', code);
         const denied = code === 'not-allowed' || code === 'service-not-allowed';
         const timeout = code === 'timeout' || code === 'heard-nothing';
         setFlow({

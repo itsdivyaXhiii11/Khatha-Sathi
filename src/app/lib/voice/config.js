@@ -6,9 +6,30 @@ const env = (typeof import.meta !== 'undefined' && import.meta.env) || {};
 
 const trimSlash = (value) => String(value ?? '').trim().replace(/\/+$/, '');
 
+const isLoopback = (host) => host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+
+/**
+ * If the app is opened from another device on the same Wi-Fi (e.g. a phone
+ * hitting http://192.168.x.x:3001), a relay URL of http://localhost:8787
+ * would point at the phone itself. Reuse the page's hostname for loopback
+ * relay URLs so the local relay on the development machine is reachable.
+ */
+function resolveRelay(raw) {
+  const base = trimSlash(raw);
+  if (!base || typeof window === 'undefined' || !window.location) return base;
+  try {
+    const url = new URL(base);
+    const pageHost = window.location.hostname;
+    if (isLoopback(url.hostname) && !isLoopback(pageHost)) url.hostname = pageHost;
+    return trimSlash(url.toString());
+  } catch {
+    return base;
+  }
+}
+
 /** Base URL of the voice relay, e.g. http://localhost:8787 or https://voice.example.com. */
 export function relayBase() {
-  return trimSlash(env.VITE_GNANI_RELAY_URL);
+  return resolveRelay(env.VITE_GNANI_RELAY_URL);
 }
 
 export function gnaniConfigured() {

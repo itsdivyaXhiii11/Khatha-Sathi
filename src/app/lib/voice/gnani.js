@@ -207,7 +207,13 @@ export function createGnaniRecognizer({
       (async () => {
         try {
           const Ctx = window.AudioContext || window.webkitAudioContext;
-          ctx = new Ctx({ sampleRate: 16000, latencyHint: 'interactive' });
+          // Some browsers/devices reject a forced 16 kHz context. Use the
+          // device's native rate in that case; the processor already downsamples.
+          try {
+            ctx = new Ctx({ sampleRate: 16000, latencyHint: 'interactive' });
+          } catch {
+            ctx = new Ctx({ latencyHint: 'interactive' });
+          }
           if (ctx.state === 'suspended') await ctx.resume();
           source = ctx.createMediaStreamSource(stream);
           processor = ctx.createScriptProcessor(4096, 1, 1);
