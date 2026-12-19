@@ -12,11 +12,22 @@ export function chotuLanguage(language) {
   return { hi: 'Hindi', kn: 'Kannada', en: 'English' }[language] || 'Hindi';
 }
 
+// Multiple surfaces (app voice overlay, readback, Chotu orb/takeover) can hold
+// the mic at once. Track them per source so one closing never resumes the wake
+// listener while another voice flow is still active.
+const voiceSources = new Set();
+let lastVoiceActive = null;
+
 /** Publish "a voice flow holds the mic" so the wake listener pauses (one recogniser at a time). */
-export function publishVoiceActive(active) {
+export function publishVoiceActive(active, source = 'default') {
   try {
-    window.__ksVoiceActive = active;
-    window.dispatchEvent(new CustomEvent('khatha:voice-state', { detail: { active } }));
+    if (active) voiceSources.add(source);
+    else voiceSources.delete(source);
+    const overall = voiceSources.size > 0;
+    if (overall === lastVoiceActive && window.__ksVoiceActive === overall) return;
+    lastVoiceActive = overall;
+    window.__ksVoiceActive = overall;
+    window.dispatchEvent(new CustomEvent('khatha:voice-state', { detail: { active: overall } }));
   } catch { /* ignore */ }
 }
 

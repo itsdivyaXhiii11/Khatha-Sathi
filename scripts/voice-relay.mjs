@@ -78,6 +78,11 @@ const STT_URL = 'wss://api.vachana.ai/stt/v3/stream';
 const TTS_URL = 'https://api.vachana.ai/api/v1/tts/inference';
 const LANGUAGES = new Set(['hi-IN', 'kn-IN', 'en-IN', 'indic-auto']);
 
+/** Compact STT lifecycle logging: message types only, never audio or transcripts. */
+function logStt(...parts) {
+  console.log(`[stt ${new Date().toISOString()}]`, ...parts);
+}
+
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -343,9 +348,10 @@ server.on('upgrade', (req, socket, head) => {
     language_code: language,
     'x-sample-rate': '16000',
     format: 'transcribe',
-    'x-idle-timeout-sec': '20',
+    'x-idle-timeout-sec': '30',
     'x-vad-threshold': '0.5',
-    'x-min-silence-ms': '500'
+    // 500 ms cut people off mid-sentence whenever they paused for a breath.
+    'x-min-silence-ms': '900'
   };
   if (keyterms) headers.keyterms = asciiJson(keyterms);
 
@@ -353,6 +359,7 @@ server.on('upgrade', (req, socket, head) => {
     const upstream = new WebSocket(STT_URL, { headers });
     const queue = [];
     let opened = false;
+    logStt('browser connected', { language, model, keyterms: keyterms ? keyterms.length : 0 });
 
     const sendUpstream = (data, binary) => {
       if (upstream.readyState === WebSocket.OPEN) {
@@ -376,27 +383,41 @@ server.on('upgrade', (req, socket, head) => {
 
     upstream.on('open', () => {
       opened = true;
+      logStt('upstream open', { queued: queue.length });
       for (const frame of queue.splice(0)) upstream.send(frame, { binary: true });
     });
 
     upstream.on('message', (data, isBinary) => {
       if (browser.readyState !== WebSocket.OPEN) return;
-      if (!isBinary) browser.send(data.toString());
+      if (!isBinary) {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg?.type) {
+            logStt('upstream message', msg.type, msg.type === 'error' ? String(msg.message || msg.error || '') : '');
+          }
+        } catch { /* forward non-JSON control frames as-is */ }
+        browser.send(data.toString());
+      }
     });
 
-    upstream.on('error', () => {
+    upstream.on('error', (err) => {
+      logStt('upstream error', err?.message || 'unknown');
+      try { browser.send(JSON.stringify({ type: 'error', message: 'STT upstream error' })); } catch { /* ignore */ }
       try { browser.close(1011, 'upstream error'); } catch { /* ignore */ }
     });
 
-    upstream.on('close', () => {
+    upstream.on('close', (code, reason) => {
+      logStt('upstream close', code, reason?.toString() || '');
       try { browser.close(1000, 'upstream closed'); } catch { /* ignore */ }
     });
 
-    browser.on('close', () => {
+    browser.on('close', (code, reason) => {
+      logStt('browser close', code, reason?.toString() || '');
       try { upstream.close(); } catch { /* ignore */ }
     });
 
-    browser.on('error', () => {
+    browser.on('error', (err) => {
+      logStt('browser error', err?.message || 'unknown');
       try { upstream.close(); } catch { /* ignore */ }
     });
 

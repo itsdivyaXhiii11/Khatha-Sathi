@@ -357,6 +357,10 @@ export function createRelayWakeListener({ language = 'hi', onWake, onStatus, onE
 
   const start = () => {
     if (!supported) return false;
+    // Focus/pointer/visibility events all try to re-arm; if a session is
+    // already live this is a no-op. Aborting and reopening created duplicate
+    // STT connections (and duplicate mic streams) on every tap.
+    if (!stopped && !fired && recognizer) return true;
     stopped = false;
     fired = false;
     blocked = false;

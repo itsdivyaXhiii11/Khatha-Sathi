@@ -6,7 +6,7 @@ import { buildDraft, findCustomerByName, draftFromConfirmPayload } from './lib/d
 import { feedback } from './lib/feedback.js';
 import { rupees } from './lib/format.js';
 import {
-  createRecognizer, speechRecognitionSupport, stopSpeaking, speakText, warmPhrases
+  createRecognizer, speechRecognitionSupport, stopSpeaking, speakText
 } from './lib/speech.js';
 import {
   gateFor, clarifyFor, isCancelPhrase, isYesPhrase, isNoPhrase, readbackFor
@@ -40,6 +40,7 @@ import LockScreen from './screens/LockScreen.jsx';
 import VoiceOverlay from './components/VoiceOverlay.jsx';
 import { logMetric, modeFor } from './lib/metrics.js';
 import { onSpeechStart } from './lib/voice/tts.js';
+import { publishVoiceActive } from './lib/chotu.js';
 import DemoPanel from './components/DemoPanel.jsx';
 import ConfirmSheet from './components/ConfirmSheet.jsx';
 import BalanceSheet from './components/BalanceSheet.jsx';
@@ -94,13 +95,6 @@ export default function App() {
   const [flow, setFlow] = useState(IDLE);
   const flowRef = useRef(IDLE);
   flowRef.current = flow;
-
-  // The wake-phrase listener must release the microphone while another voice flow runs.
-  useEffect(() => {
-    const active = flow.mode !== 'idle';
-    window.__ksVoiceActive = active;
-    window.dispatchEvent(new CustomEvent('khatha:voice-state', { detail: { active } }));
-  }, [flow.mode]);
 
   // Reminder calls: when a promise falls due / breaks or a balance is long
   // overdue, Chotu "calls" inside the app and speaks the reminder. Checked
@@ -177,9 +171,15 @@ export default function App() {
   const readbackRef = useRef({ data: null, timer: null, rec: null, seq: 0 });
   const lastReadbackRef = useRef(null);
   const clarifyCtxRef = useRef(null);
-  const warmedRef = useRef(new Set());
   const recRef = useRef(null);
   const sessionRef = useRef(0);
+
+  // The wake-phrase listener must release the microphone while the app voice
+  // flow, readback or a reminder call is holding it (one recogniser at a time).
+  useEffect(() => {
+    const active = flow.mode !== 'idle' || Boolean(readback) || Boolean(activeCall);
+    publishVoiceActive(active, 'app');
+  }, [flow.mode, readback, activeCall]);
 
   // Phase 14.1 — taps, asks and reply latency.
   const tapsRef = useRef(0);
@@ -384,6 +384,7 @@ export default function App() {
   };
 
   const beginReadback = async ({ eventId, name, amount, type, language = lang }) => {
+    publishVoiceActive(true, 'app');
     stopReadback();
     const state = readbackRef.current;
     const seq = state.seq;
@@ -1131,6 +1132,10 @@ export default function App() {
 
   const startVoice = (languageOverride, { keepContext = false } = {}) => {
     const language = languageOverride || lang;
+    // Synchronously pause the "Hey Chotu" listener before opening the main
+    // recogniser; waiting for the React effect leaves two STT sockets + two
+    // mic streams alive together and the provider rejects one of them.
+    publishVoiceActive(true, 'app');
     sessionRef.current += 1;
     if (!keepContext && !clarifyCtxRef.current) tapsRef.current = 0;
     heardAtRef.current = null;
@@ -1143,15 +1148,6 @@ export default function App() {
     if (!speechRecognitionSupport()) {
       setFlow({ mode: 'voice', state: 'error', transcript: '', error: t(language, 'voice.unsupported') });
       return;
-    }
-
-    if (!warmedRef.current.has(language)) {
-      warmedRef.current.add(language);
-      warmPhrases([
-        t(language, 'gate.repeat'),
-        t(language, 'gate.amountMissing'),
-        t(language, 'gate.customerMissing')
-      ], language).catch(() => {});
     }
 
     setFlow({ mode: 'voice', state: 'listening', transcript: '', error: '' });
@@ -1200,7 +1196,13 @@ export default function App() {
       return;
     }
     recRef.current = recognizer;
-    recognizer.start();
+    // Give the wake recogniser a beat to close its socket/mic stream before
+    // opening the main one. On a busy Gnani key, simultaneous connections made
+    // the main session sit queued until it timed out.
+    window.setTimeout(() => {
+      if (recRef.current !== recognizer) return;
+      recognizer.start();
+    }, 220);
   };
 
   const handleBulkConfirm = (kept) => {

@@ -12,7 +12,7 @@ export const FRAME_BYTES = 1024;
 const FRAME_MS = 32;
 const SPEECH_TIMEOUT_MS = 20_000;
 const MAX_SESSION_MS = 25_000;
-const FINAL_SETTLE_MS = 900;
+const FINAL_SETTLE_MS = 1_200;
 // After stop()+commit, Gnani's final transcript can take a couple of seconds
 // (first utterance of a session especially). 1.5s was not enough: the socket
 // closed first and the user was told "I did not hear anything".
@@ -181,13 +181,45 @@ export function createGnaniRecognizer({
   const start = async () => {
     if (started) return true;
     started = true;
+
+    // Build/resume the audio context inside the tap gesture. Safari (especially
+    // iOS) can leave a context created after an `await` suspended forever, which
+    // looks like "listening" but silently sends zero audio.
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    try {
+      if (!Ctx) throw new Error('no AudioContext');
+      try {
+        ctx = new Ctx({ sampleRate: 16000, latencyHint: 'interactive' });
+      } catch {
+        ctx = new Ctx({ latencyHint: 'interactive' });
+      }
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    } catch {
+      cleanupAudio();
+      onError?.('audio-failed');
+      onEnd?.('');
+      return false;
+    }
+
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
     } catch (err) {
-      const code = err?.name === 'NotAllowedError' ? 'not-allowed' : 'mic-failed';
-      onError?.(code);
-      onEnd?.('');
-      return false;
+      // Some devices reject individual constraints (OverconstrainedError) even
+      // though a plain microphone works. Retry once without constraints.
+      if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
+        cleanupAudio();
+        onError?.('not-allowed');
+        onEnd?.('');
+        return false;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        cleanupAudio();
+        onError?.('mic-failed');
+        onEnd?.('');
+        return false;
+      }
     }
 
     try {
@@ -206,14 +238,8 @@ export function createGnaniRecognizer({
       // The mic stream was already obtained; build the graph now that the socket is live.
       (async () => {
         try {
-          const Ctx = window.AudioContext || window.webkitAudioContext;
-          // Some browsers/devices reject a forced 16 kHz context. Use the
-          // device's native rate in that case; the processor already downsamples.
-          try {
-            ctx = new Ctx({ sampleRate: 16000, latencyHint: 'interactive' });
-          } catch {
-            ctx = new Ctx({ latencyHint: 'interactive' });
-          }
+          // The context was created in the tap gesture; resume it again in
+          // case the browser suspended it while the socket connected.
           if (ctx.state === 'suspended') await ctx.resume();
           source = ctx.createMediaStreamSource(stream);
           processor = ctx.createScriptProcessor(4096, 1, 1);
@@ -256,6 +282,12 @@ export function createGnaniRecognizer({
         gotSpeech = true;
         clearTimeout(speechTimer); speechTimer = null;
         if (msg.text) {
+          if (!msg.final) {
+            // A partial must never close the mic. Show it as a preview and keep
+            // listening for the final segment.
+            onInterim?.(`${finalText} ${msg.text}`.trim());
+            return;
+          }
           finalText = `${finalText} ${msg.text}`.trim();
           onInterim?.(finalText);
           clearTimeout(settleTimer);

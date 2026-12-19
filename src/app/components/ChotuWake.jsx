@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store.jsx';
 import { t } from '../lib/i18n.js';
-import { createWakePhraseListener, createLocalWakeWordListener, createRelayWakeListener } from '../lib/wake.js';
+import { createWakePhraseListener, createLocalWakeWordListener, createRelayWakeListener, wakePhraseSupported } from '../lib/wake.js';
 import { gnaniConfigured } from '../lib/voice/config.js';
 import { chotuWakeDetect } from '../lib/chotu.js';
 
@@ -18,11 +18,18 @@ export default function ChotuWake() {
   const [voiceActive, setVoiceActive] = useState(Boolean(typeof window !== 'undefined' && window.__ksVoiceActive));
   const [localUnavailable, setLocalUnavailable] = useState(false);
   const [relayUnavailable, setRelayUnavailable] = useState(false);
+  const [browserWakeUnavailable, setBrowserWakeUnavailable] = useState(false);
   const enabled = Boolean(settings.chotuEnabled && settings.chotuWakeEnabled)
     && !voiceActive;
 
   useEffect(() => {
-    const onVoiceState = (event) => setVoiceActive(Boolean(event.detail?.active));
+    const onVoiceState = (event) => {
+      const active = Boolean(event.detail?.active);
+      // Release the mic immediately (not after the next React render) so the
+      // main recogniser never opens while this wake session is still live.
+      if (active) listenerRef.current?.stop();
+      setVoiceActive(active);
+    };
     window.addEventListener('khatha:voice-state', onVoiceState);
     return () => window.removeEventListener('khatha:voice-state', onVoiceState);
   }, []);
@@ -32,9 +39,12 @@ export default function ChotuWake() {
     // Local openWakeWord needs a trained model; if it is unavailable, fall back
     // to the browser wake phrase automatically instead of staying silent.
     const localMode = settings.chotuWakeMode === 'local' && !localUnavailable;
-    // Prefer the Gnani relay when configured: same STT as the mic button, works
-    // across browsers and understands Hinglish/Hindi far better than Web Speech.
-    const relayMode = !localMode && gnaniConfigured() && !relayUnavailable;
+    // Keep the always-on wake on browser speech when it is available: that
+    // leaves Gnani's quota and streaming slots free for actual voice commands.
+    // The relay is the fallback for browsers without Web Speech (or when it
+    // keeps failing), not the default on Chrome/Edge.
+    const browserWake = !browserWakeUnavailable && wakePhraseSupported();
+    const relayMode = !localMode && !browserWake && gnaniConfigured() && !relayUnavailable;
     const publishStatus = (status) => {
       try {
         window.dispatchEvent(new CustomEvent('khatha:chotu-listening', {
@@ -49,9 +59,17 @@ export default function ChotuWake() {
       window.dispatchEvent(new CustomEvent('khatha:chotu-wake'));
     };
     let localHardFailure = false;
+    let browserErrors = 0;
     const onError = (error) => {
       if (relayMode && error === 'relay-unavailable') {
         setRelayUnavailable(true);
+        return;
+      }
+      if (!localMode && !relayMode && ['network', 'service-not-allowed', 'language-not-supported'].includes(error)) {
+        // Browser speech service is blocked/unavailable (some networks or
+        // browsers): after three tries, hand the wake phrase to the relay.
+        browserErrors += 1;
+        if (browserErrors >= 3 && gnaniConfigured()) setBrowserWakeUnavailable(true);
         return;
       }
       if (localMode && (error === 'local-unavailable' || error === 'unsupported')) {
@@ -108,7 +126,7 @@ export default function ChotuWake() {
       publishStatus('stopped');
       if (listenerRef.current === listener) listenerRef.current = null;
     };
-  }, [enabled, settings.language, settings.chotuWakeEnabled, settings.chotuWakeMode, settings.chotuEnabled, notify, localUnavailable, relayUnavailable]);
+  }, [enabled, settings.language, settings.chotuWakeEnabled, settings.chotuWakeMode, settings.chotuEnabled, notify, localUnavailable, relayUnavailable, browserWakeUnavailable]);
 
   // Resume after a takeover/command finishes (its recogniser stopped at wake).
   useEffect(() => {
